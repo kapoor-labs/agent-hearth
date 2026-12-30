@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { sandbox, until } from './helpers.js';
+
+const box = sandbox();
+const { createServer } = await import('../src/server/index.js');
+const { accessKey } = await import('../src/core/settings.js');
+const { closeDb } = await import('../src/core/db.js');
+
+const server = createServer();
+let port;
+let cookie;
+
+/** Uses node:http because fetch won't let a test send a false Host or Origin. */
+function send(method, url, { body, headers = {}, signedIn = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, method, path: url, headers: { ...(signedIn && { cookie }), ...(method !== 'GET' && { 'x-hearth': '1' }), ...headers } }, (response) => {
+      let text = '';
+      response.setEncoding('utf8').on('data', (chunk) => { text += chunk; }).on('end', () => {
+        let json;
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        resolve({ status: response.statusCode, headers: response.headers, text, json });
+      });
+    });
+    request.on('error', reject);
+    request.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+const get = async (url) => { const reply = await send('GET', `/api${url}`); assert.equal(reply.status, 200, reply.text); return reply.json; };
+const post = async (url, body = {}) => { const reply = await send('POST', `/api${url}`, { body }); assert.equal(reply.status, 200, reply.text); return reply.json; };
+const finished = (id) => until(async () => { const run = await get(`/runs/${id}`); return run.finished_at && run; }, `run ${id} to finish`);
+
+before(async () => {
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  port = server.address().port;
+  const reply = await send('GET', `/?key=${accessKey()}`, { signedIn: false });
+  assert.equal(reply.status, 302);
+  assert.match(reply.headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
+  cookie = reply.headers['set-cookie'][0].split(';')[0];
+  await post('/agents', { name: 'Helper', description: 'Helps', instructions: 'Be brief.', permissions: ['read'] });
+});
+after(async () => { server.closeAllConnections(); await new Promise((resolve) => { server.close(resolve); }); closeDb(); box.cleanup(); });
+
+test('lets in only the browser that has the key', async () => {
+  assert.equal((await send('GET', '/api/runs', { signedIn: false })).status, 401);
+  assert.equal((await send('GET', '/?key=wrong', { signedIn: false })).status, 403);
+  assert.equal((await send('GET', '/api/runs', { headers: { cookie: `hearth_${port}=wrong` }, signedIn: false })).status, 401);
+  assert.match((await send('GET', '/runs')).text, /js\/app\.js/);
+  assert.doesNotMatch((await send('GET', '/runs', { signedIn: false })).text, /js\/app\.js/);
+});
+
+test('refuses requests that another website could cause', async () => {
+  const body = { name: 'Sneaky', instructions: 'x' };
+  assert.equal((await send('GET', '/api/runs', { headers: { host: 'evil.example' } })).status, 403);
+  assert.equal((await send('POST', '/api/agents', { body, headers: { 'x-hearth': '' } })).status, 403);
+  assert.equal((await send('POST', '/api/agents', { body, headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await get('/agents')).length, 1);
+});
+
+test('serves nothing outside the screens folder', async () => {
+  for (const url of ['/../package.json', '/%2e%2e/package.json', '/..%2f..%2fpackage.json', '/js/../../package.json']) {
+    assert.doesNotMatch((await send('GET', url)).text, /"agent-hearth"/, url);
+  }
+});
+
+test('never sends a saved secret back', async () => {
+  await post('/connections', { name: 'Weather', type: 'apikey', variable: 'WEATHER_KEY', value: 'sesame-1234' });
+  await post('/connections', { name: 'Tools', type: 'mcp', transport: 'http', url: 'https://tools.example/mcp', headers: [{ name: 'Authorization', value: 'sesame-1234' }] });
+  for (const url of ['/connections', '/bootstrap', '/settings']) {
+    const { text } = await send('GET', `/api${url}`);
+    assert.doesNotMatch(text, /sesame-1234/, url);
+    assert.ok(!text.includes(accessKey()), url);
+  }
+});
+
+test('reports every problem with a new connection at once', async () => {
+  const reply = await send('POST', '/api/connections', { body: { type: 'mcp', transport: 'http', url: 'http://tools.example' } });
+  assert.equal(reply.status, 400);
+  assert.deepEqual(Object.keys(reply.json.fields).sort(), ['name', 'url']);
+});
+
+test('explains a connection that can’t be reached', async () => {
+  await post('/connections', { name: 'Nowhere', type: 'mcp', transport: 'http', url: 'http://127.0.0.1:9/mcp' });
+  const { ok, message } = await post('/connections/nowhere/test');
+  assert.equal(ok, false);
+  assert.doesNotMatch(message, /ECONN|fetch failed/);
+});
+
+test('saves an unfinished automation, but does not schedule or run it', async () => {
+  const saved = await post('/automations', { name: 'Half done', steps: [{ type: 'agent', ref: '', prompt: '' }], schedule: { type: 'daily', time: '09:00' }, scheduleOn: true });
+  assert.equal(saved.scheduleOn, false);
+  assert.ok(saved.pausedBecauseIncomplete);
+  const reply = await send('POST', '/api/automations/half-done/schedule', { body: { on: true } });
+  assert.equal(reply.status, 400);
+  assert.ok(reply.json.fields['steps.0.ref']);
+});
+
+test('runs, cancels and reruns, and keeps used items from being deleted', async () => {
+  await post('/automations', { name: 'Slow', steps: [{ type: 'agent', ref: 'helper', prompt: 'do:hang' }], schedule: { type: 'manual' } });
+  assert.equal((await send('DELETE', '/api/agents/helper')).status, 400);
+  const { runId } = await post('/automations/slow/run');
+  await until(async () => (await get(`/runs/${runId}`)).status === 'running', 'the run to start');
+  assert.equal((await send('DELETE', '/api/automations/slow')).status, 400);
+  await post(`/runs/${runId}/cancel`);
+  assert.equal((await finished(runId)).status, 'cancelled');
+  const again = await post(`/runs/${runId}/again`);
+  assert.notEqual(again.runId, runId);
+  await post(`/runs/${again.runId}/cancel`);
+  await finished(again.runId);
+  assert.equal((await get('/runs?automation=slow&status=cancelled')).total, 2);
+});
+
+test('a run that needs a review stays on Today until it is handled', async () => {
+  await post('/scripts', { name: 'Check', runtime: 'node', code: "import fs from 'node:fs'; fs.writeFileSync(process.env.HEARTH_OUTCOME_FILE, JSON.stringify({ outcome: 'review', summary: 'Two drafts.' }));" });
+  await post('/automations', { name: 'Drafts', steps: [{ type: 'script', ref: 'check' }], schedule: { type: 'manual' } });
+  const waiting = async () => JSON.stringify((await get('/today')).attention).includes(runId);
+  const { runId } = await post('/automations/drafts/run');
+  assert.equal((await finished(runId)).outcome, 'review');
+  assert.equal(await waiting(), true);
+  await post(`/runs/${runId}/handled`);
+  assert.equal(await waiting(), false);
+  await post(`/runs/${runId}/handled`, { handled: false });
+  assert.equal(await waiting(), true);
+});
+
+test('opens only files that belong to the run', async () => {
+  const { runId } = await post('/try', { kind: 'agents', item: { name: 'Helper', instructions: 'Be brief.', permissions: [] }, prompt: 'Hello', harness: 'copilot' });
+  assert.equal((await finished(runId)).status, 'succeeded');
+  assert.equal((await send('GET', `/api/runs/${runId}/log/0`)).status, 200);
+  for (const name of ['../../../../settings.json', '..%2F..%2F..%2F..%2Fsettings.json', encodeURIComponent(path.join(box.home, 'settings.json'))]) {
+    const reply = await send('GET', `/api/runs/${runId}/files/0?name=${name}`);
+    assert.ok(reply.status >= 400, name);
+    assert.doesNotMatch(reply.text, /approvedRecipients/);
+  }
+});
+
+test('imports agents and skills from another project', async () => {
+  const project = path.join(box.base, 'old');
+  fs.mkdirSync(path.join(project, '.claude/skills/tidy'), { recursive: true });
+  fs.mkdirSync(path.join(project, '.github/agents'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.claude/skills/tidy/SKILL.md'), '---\nname: tidy\ndescription: Tidies\n---\nTidy up.');
+  fs.writeFileSync(path.join(project, '.github/agents/reviewer.agent.md'), '---\nname: reviewer\ndescription: Reviews\n---\nReview it.');
+  fs.writeFileSync(path.join(project, 'hidden-notes.md'), 'secret');
+  const found = (await post('/import/scan', { folder: project })).filter((item) => item.path.startsWith(project));
+  assert.deepEqual(found.map((item) => item.name).sort(), ['reviewer', 'tidy']);
+  await post('/import', { folder: project, paths: [...found.map((item) => item.path), path.join(project, 'hidden-notes.md')] });
+  assert.match((await get('/skills/tidy')).instructions, /Tidy up/);
+  assert.match((await get('/agents/reviewer')).instructions, /Review it/);
+  assert.ok(!JSON.stringify(await get('/agents')).includes('hidden-notes'));
+});
+
+test('the folder report example reports changes once', async () => {
+  const watched = path.join(box.base, 'watched folder');
+  fs.mkdirSync(watched);
+  fs.writeFileSync(path.join(watched, 'one.txt'), '1');
+  const item = await post('/templates/folder-report');
+  const definition = await get(`/automations/${item.id}`);
+  definition.steps[0].inputs.folder = watched;
+  assert.equal((await send('PUT', `/api/automations/${item.id}`, { body: definition })).status, 200);
+  const run = async () => finished((await post(`/automations/${item.id}/run`)).runId);
+  await run();
+  fs.writeFileSync(path.join(watched, 'two.txt'), '2');
+  const changed = await run();
+  assert.equal(changed.outcome, 'results', changed.error);
+  assert.match(JSON.stringify(changed), /two\.txt/);
+  assert.equal((await run()).outcome, 'nothing');
+});
+
+test('the news digest example uses the agent only when there is news', async () => {
+  const feed = http.createServer((request, response) => response.end('<?xml version="1.0"?><rss version="2.0"><channel><title>News</title><item><title>Tea &amp; cake</title><link>https://news.example/1</link><guid>1</guid></item></channel></rss>'));
+  await new Promise((resolve) => { feed.listen(0, '127.0.0.1', resolve); });
+  try {
+    const item = await post('/templates/news-digest');
+    const definition = await get(`/automations/${item.id}`);
+    definition.steps[0].inputs.feeds = `http://127.0.0.1:${feed.address().port}/`;
+    assert.equal((await send('PUT', `/api/automations/${item.id}`, { body: definition })).status, 200);
+    const first = await finished((await post(`/automations/${item.id}/run`)).runId);
+    assert.deepEqual(first.steps.map((step) => step.status), ['succeeded', 'succeeded', 'succeeded'], first.error);
+    const second = await finished((await post(`/automations/${item.id}/run`)).runId);
+    assert.equal(second.outcome, 'nothing');
+    assert.deepEqual(second.steps.map((step) => step.status), ['succeeded', 'not_run', 'not_run']);
+  } finally { feed.close(); }
+});

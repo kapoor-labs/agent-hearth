@@ -1,0 +1,15 @@
+{
+  "totalPremiumRequestCost": 0.33,
+  "totalNanoAiu": 1615870000,
+  "modelMetrics": {
+    "claude-haiku-4.5": {
+      "usage": {
+        "inputTokens": 17361,
+        "outputTokens": 833,
+        "cacheReadTokens": 8437,
+        "cacheWriteTokens": 8904,
+        "reasoningTokens": 524
+      }
+    }
+  }
+}

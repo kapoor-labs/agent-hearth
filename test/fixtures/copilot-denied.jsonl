@@ -1,0 +1,12 @@
+{"type":"session.start","data":{"selectedModel":"claude-haiku-4.5"}}
+{"type":"assistant.message","data":{"model":"claude-haiku-4.5","content":""}}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01Pd59mvzqgnGBXFar1qJMuv","toolName":"view","toolTitle":"Viewing file","arguments":{"path":"/work/note.txt"}}}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_016m3KL1su5bXoxoRKN4152J","toolName":"bash","toolTitle":"Running command","arguments":{"command":"touch made.txt","description":"Create made.txt file"}}}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01YU3uh1wJPtZS1qqru5y3oQ","toolName":"skill","arguments":{"skill":"shout"}}}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01RQECoQofj5ckSvVQDbngqK","toolName":"create","toolTitle":"Creating file","arguments":{"path":"/work/ok.txt","file_text":"yes"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_01YU3uh1wJPtZS1qqru5y3oQ","success":true,"result":{"content":"Skill \"shout\" loaded successfully. Follow the instructions in the skill context."}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_01Pd59mvzqgnGBXFar1qJMuv","success":true,"result":{"content":"hello from file\n"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_01RQECoQofj5ckSvVQDbngqK","success":true,"result":{"content":"Created file /work/ok.txt with 3 characters"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_016m3KL1su5bXoxoRKN4152J","success":false,"result":{"content":"Permission denied because no interactive user response was available. Retry in an interactive session so the user can approve it, or try an alternative that does not require this permission."},"error":{"message":"Permission denied because no interactive user response was available. Retry in an interactive session so the user can approve it, or try an alternative that does not require this permission.","code":"denied"}}}
+{"type":"assistant.message","data":{"model":"claude-haiku-4.5","content":"TEA~~~\n\n**Summary:**\n1. note.txt contains \"hello from file\"; made.txt creation failed (permission denied in non-interactive mode); 2. secret_number tool not available in my tools; shout skill activated with \"TEA~~~\"; 3. ok.txt successfully created with \"yes\" content.\n\nMARMALADE"}}
+{"type":"result","exitCode":0,"usage":{"premiumRequests":0.33,"totalApiDurationMs":8574,"sessionDurationMs":10139,"codeChanges":{"linesAdded":1,"linesRemoved":0,"filesModified":["/work/ok.txt"]}}}

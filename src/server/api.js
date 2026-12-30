@@ -1,0 +1,375 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { all, exec, getRun, getSteps, now, one, readRun } from '../core/db.js';
+import { HARNESSES, RUNTIMES, UserError, automationProblems, deleteItem, exists, isId, itemFolder, listItems, normalizeAutomation, readItem, stepName, saveItem, slug, usedBy } from '../core/definitions.js';
+import { ensureDir, homePath, isInside, packageRoot, readJson, runDir } from '../core/paths.js';
+import { describeSchedule, nextRuns } from '../core/schedule.js';
+import { isEmail, loadSettings, saveSettings } from '../core/settings.js';
+import { copilotServers, deleteConnection, describeConnections, getConnection, importMail, loadConnections, readMailSettings, saveConnection, sendTestEmail, testConnection } from '../connections/index.js';
+import { secretStoreLabel } from '../connections/secrets.js';
+import { harnessStatus, testHarness } from '../harness/index.js';
+import { emptyStreak } from '../runner/run.js';
+import { activeRun, applyRetention, cancelRun, deleteRun, setSkipNext, skipStep, startRun } from '../runner/start.js';
+import { stepFolder } from '../runner/step.js';
+import { repairSchedules, scheduleHealth, schedulerLabel, setSchedule, syncSchedule } from '../scheduler/index.js';
+import { importItems, listTemplates, scanImport, useTemplate } from './library.js';
+
+const { version } = readJson(path.join(packageRoot, 'package.json'), {});
+const LIBRARY = ['agents', 'skills', 'scripts'];
+const REAL = "automation_id NOT LIKE 'try:%'";
+const missing = (message) => Object.assign(new UserError(message), { status: 404 });
+
+let health = { at: 0, value: null };
+export async function refreshHealth() {
+  try { health = { at: Date.now(), value: await scheduleHealth() }; } catch (error) { health = { at: Date.now(), value: { supported: true, label: schedulerLabel(), problems: [{ id: '', name: 'Schedules', message: `They could not be checked: ${error.message}` }] } }; }
+  return health.value;
+}
+const currentHealth = () => (Date.now() - health.at < 60_000 && health.value ? health.value : refreshHealth());
+
+const harnessCache = new Map();
+async function harnessInfo(fresh = false) {
+  return Promise.all(HARNESSES.map(async (id) => {
+    const cached = harnessCache.get(id);
+    if (!fresh && cached && Date.now() - cached.at < 120_000) return cached.value;
+    const value = await harnessStatus(id);
+    harnessCache.set(id, { at: Date.now(), value });
+    return value;
+  }));
+}
+
+const publicSettings = () => {
+  const { accessKey, env, ...rest } = loadSettings();
+  return { ...rest, dataFolder: homePath(), secretStore: secretStoreLabel(), scheduler: schedulerLabel(), platform: process.platform, version, home: os.homedir() };
+};
+
+const RUN_COLUMNS = 'id, automation_id, automation_name, trigger, status, outcome, summary, error, created_at, started_at, finished_at, handled_at, harness, metrics, usage';
+const listRuns = (where, params, limit, offset = 0) => all(`SELECT ${RUN_COLUMNS} FROM runs WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...params, limit, offset).map((row) => {
+  const { definition, ...run } = readRun(row);
+  return run;
+});
+
+function progressOf(run) {
+  if (run.status !== 'running') return run;
+  const steps = all('SELECT idx, name, status FROM steps WHERE run_id = ? ORDER BY idx', run.id);
+  const current = steps.find((step) => step.status === 'running');
+  return { ...run, stepCount: steps.length, step: current ? { index: current.idx, name: current.name } : null };
+}
+
+
+function describeAutomation(item, connections = loadConnections()) {
+  if (item.broken) return { id: item.id, name: item.name, broken: item.broken, steps: [], schedule: { type: 'manual' }, scheduleText: '', next: [], problems: {} };
+  const skipNext = Boolean(one('SELECT 1 AS yes FROM skips WHERE automation_id = ?', item.id));
+  const [last] = listRuns("automation_id = ? AND status NOT IN ('queued', 'running')", [item.id], 1);
+  const [active] = listRuns("automation_id = ? AND status IN ('queued', 'running')", [item.id], 1);
+  return {
+    ...item, steps: item.steps.map((step) => ({ ...step, refName: step.ref && stepName({ ...step, name: '' }) })), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext,
+    problems: automationProblems(item, { connections }), last: last ?? null, active: active ? progressOf(active) : null, emptyStreak: emptyStreak(item.id),
+  };
+}
+
+async function today() {
+  const connections = describeConnections();
+  const automations = listItems('automations').map((item) => describeAutomation(item, connections));
+  const attention = [];
+  for (const item of automations) {
+    if (item.broken) attention.push({ type: 'broken', id: item.id, name: item.name, message: item.broken });
+    else if (item.last?.status === 'failed' && !item.last.handled_at) attention.push({ type: 'failed', id: item.id, name: item.name, runId: item.last.id, message: item.last.error || 'The last run failed.', at: item.last.finished_at });
+    if (item.emptyRunNotice && item.emptyStreak >= item.emptyRunNotice && !item.last?.handled_at) attention.push({ type: 'empty', id: item.id, name: item.name, runId: item.last.id, scheduled: item.scheduleOn, message: `The last ${item.emptyStreak} runs found nothing. It may not be worth running like this.`, at: item.last.finished_at });
+    if (item.scheduleOn && Object.keys(item.problems).length) attention.push({ type: 'setup', id: item.id, name: item.name, message: `Its next run will fail. ${Object.values(item.problems)[0]}` });
+  }
+  for (const run of listRuns(`${REAL} AND outcome = 'review' AND handled_at IS NULL`, [], 20)) attention.push({ type: 'review', id: run.automation_id, name: run.automation_name, runId: run.id, message: run.summary || 'A person needs to look at this result.', at: run.finished_at });
+  const schedule = await currentHealth();
+  if (schedule.problems.length) attention.push({ type: 'schedule', name: schedule.problems.map((item) => item.name).join(', '), message: schedule.problems[0].message });
+  for (const item of connections) if (item.status && !item.status.ok) attention.push({ type: 'connection', id: item.id, name: item.name, message: item.status.message, at: item.status.at });
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  return {
+    attention,
+    running: listRuns("status IN ('queued', 'running')", [], 20).map(progressOf),
+    upcoming: automations.filter((item) => item.next.length).map(({ id, name, next, skipNext, scheduleText }) => ({ id, name, next: next[0], skipNext, scheduleText })).sort((a, b) => a.next - b.next).slice(0, 6),
+    recent: listRuns(`${REAL} AND status NOT IN ('queued', 'running')`, [], 8),
+    week: one(`SELECT COUNT(*) AS runs, COALESCE(SUM(outcome = 'results'), 0) AS useful, COALESCE(SUM(status = 'failed'), 0) AS failed FROM runs WHERE ${REAL} AND created_at > ? AND status IN ('succeeded', 'failed')`, since),
+    automationCount: automations.length,
+  };
+}
+
+function searchRuns(query) {
+  const where = [query.get('tests') === '1' ? "automation_id LIKE 'try:%'" : REAL];
+  const params = [];
+  for (const [key, column] of [['automation', 'automation_id'], ['status', 'status'], ['outcome', 'outcome'], ['trigger', 'trigger']]) {
+    if (query.get(key)) { where.push(`${column} = ?`); params.push(query.get(key)); }
+  }
+  if (query.get('harness')) { where.push('EXISTS (SELECT 1 FROM steps WHERE steps.run_id = runs.id AND steps.harness = ?)'); params.push(query.get('harness')); }
+  if (Number(query.get('days'))) { where.push('created_at > ?'); params.push(new Date(Date.now() - Number(query.get('days')) * 86_400_000).toISOString()); }
+  if (query.get('q')) {
+    where.push("(automation_name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR error LIKE ? ESCAPE '\\')");
+    const like = `%${query.get('q').replace(/[\\%_]/g, '\\$&')}%`;
+    params.push(like, like, like);
+  }
+  const clause = where.join(' AND ');
+  const offset = Math.max(0, Math.trunc(Number(query.get('offset'))) || 0);
+  return {
+    total: one(`SELECT COUNT(*) AS n FROM runs WHERE ${clause}`, ...params).n,
+    runs: listRuns(clause, params, 40, offset).map(progressOf),
+    automations: all(`SELECT automation_id AS id, automation_name AS name, MAX(created_at) AS at FROM runs WHERE ${REAL} GROUP BY automation_id ORDER BY name`).map(({ id, name }) => ({ id, name })),
+  };
+}
+
+/** Lists what a step saved. Links are followed first, so a file can't point outside the folder. */
+function outputFiles(runId, step) {
+  const root = path.join(stepFolder(runId, step.idx, step.name), 'output');
+  if (!fs.existsSync(root)) return [];
+  const real = fs.realpathSync(root);
+  return fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).slice(0, 500)
+    .map((entry) => path.join(entry.parentPath, entry.name)).filter((file) => isInside(real, fs.realpathSync(file)))
+    .map((file) => ({ name: path.relative(root, file).replaceAll('\\', '/'), size: fs.statSync(file).size }));
+}
+
+const readText = (file, limit) => {
+  const { size } = fs.statSync(file);
+  const handle = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(Math.min(size, limit));
+    fs.readSync(handle, buffer, 0, buffer.length, Math.max(0, size - limit));
+    return { text: buffer.toString('utf8'), cut: size > limit, size };
+  } finally { fs.closeSync(handle); }
+};
+
+function runDetail(id) {
+  const run = getRun(id);
+  if (!run) throw missing('This run is no longer here. It may have been deleted.');
+  const result = path.join(runDir(id), 'result.md');
+  const { pid, heartbeat_at: beat, definition, ...rest } = run;
+  return {
+    ...rest, tryout: Boolean(definition.tryout), overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: stepName(step, definition.items), type: step.type })),
+    folder: runDir(id), automationExists: exists('automations', run.automation_id), result: fs.existsSync(result) ? readText(result, 500_000).text : '',
+    steps: getSteps(id).map(({ child_pid: child, child_mark: mark, ...step }) => ({ ...step, prompt: definition.steps[step.idx]?.prompt ?? '', files: outputFiles(id, step), hasLog: fs.existsSync(path.join(stepFolder(id, step.idx, step.name), 'log.txt')) })),
+  };
+}
+
+function stepFile(id, index, name) {
+  const step = getSteps(id).find((entry) => entry.idx === Number(index));
+  if (!step) throw missing('This step is not here.');
+  const folder = stepFolder(id, step.idx, step.name);
+  if (name === undefined) return path.join(folder, 'log.txt');
+  const file = path.join(folder, 'output', name);
+  if (!isInside(path.join(folder, 'output'), file) || !fs.existsSync(file) || !isInside(fs.realpathSync(path.join(folder, 'output')), fs.realpathSync(file)) || !fs.statSync(file).isFile()) throw missing('This file is no longer here.');
+  return file;
+}
+
+function insights(id) {
+  const runs = all(`SELECT ${RUN_COLUMNS} FROM runs WHERE automation_id = ? AND status IN ('succeeded', 'failed') ORDER BY created_at DESC LIMIT 30`, id).map(readRun).reverse();
+  const seconds = (run) => (run.started_at && run.finished_at ? (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000 : 0);
+  const sum = (key) => runs.reduce((total, run) => total + (run.usage?.[key] ?? 0), 0);
+  const sorted = runs.map(seconds).sort((a, b) => a - b);
+  return {
+    count: runs.length, succeeded: runs.filter((run) => run.status === 'succeeded').length, useful: runs.filter((run) => run.outcome === 'results').length,
+    medianSeconds: sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0, credits: sum('credits'), premiumRequests: sum('premiumRequests'), dollars: sum('dollars'),
+    runs: runs.map((run) => ({ id: run.id, at: run.created_at, status: run.status, outcome: run.outcome, seconds: seconds(run), summary: run.error || run.summary, metrics: run.metrics })),
+  };
+}
+
+function automationDetail(id) {
+  const item = readItem('automations', id);
+  if (!item) throw missing('This automation no longer exists.');
+  return { ...describeAutomation(item), insights: insights(id), runs: listRuns('automation_id = ?', [id], 15).map(progressOf), stateSaved: fs.existsSync(homePath('state', id)) };
+}
+
+/** Saves even when something is missing, so work isn't lost, but an unfinished automation is never scheduled. */
+async function saveAutomation(id, body, create) {
+  const next = normalizeAutomation({ ...body, id });
+  const problems = automationProblems(next, { connections: loadConnections() });
+  const incomplete = Object.keys(problems).length > 0;
+  if (next.schedule.type === 'manual') next.scheduleOn = false;
+  const paused = next.scheduleOn && incomplete;
+  saveItem('automations', id, { ...next, scheduleOn: next.scheduleOn && !incomplete }, { create });
+  try { await syncSchedule(id); } catch (error) {
+    if (next.scheduleOn) {
+      saveItem('automations', id, { ...next, scheduleOn: false });
+      throw new UserError(`Saved, but it could not be scheduled: ${error.message}`);
+    }
+  }
+  health.at = 0;
+  return { ...describeAutomation(readItem('automations', id)), pausedBecauseIncomplete: paused };
+}
+
+const newId = (kind, name) => {
+  const id = slug(name ?? '');
+  if (!String(name ?? '').trim()) throw new UserError('Give it a name.', { name: 'Give it a name.' });
+  if (!isId(id)) throw new UserError('Choose another name.', { name: 'Use letters or numbers in the name.' });
+  if (kind !== 'automations') return id;
+  let free = id;
+  for (let n = 2; exists(kind, free); n++) free = `${id}-${n}`;
+  return free;
+};
+
+/** Tests an agent, skill or script straight from its editor, without saving an automation. */
+function tryItem({ kind, item, prompt, inputs, harness }) {
+  if (!LIBRARY.includes(kind)) throw new UserError('That can’t be tried.');
+  const name = String(item?.name || 'Draft');
+  const id = item.id && isId(item.id) ? item.id : 'draft';
+  const step = { name, ref: id, timeoutMinutes: 10 };
+  const items = {};
+  if (kind === 'scripts') {
+    if (!RUNTIMES[item.runtime] || !String(item.code ?? '').trim()) throw new UserError('Write the script first.', { code: 'Write the script first.' });
+    Object.assign(step, { type: 'script', inputs });
+    items[`scripts/${id}`] = { ...item, inputs: item.inputs ?? [], connections: item.connections ?? [] };
+  } else {
+    if (!String(prompt ?? '').trim()) throw new UserError('Say what it should do.', { prompt: 'Say what it should do.' });
+    if (kind === 'skills' && !exists('skills', id)) throw new UserError('Save the skill first.');
+    Object.assign(step, { type: 'agent', prompt });
+    items[`agents/${id}`] = kind === 'agents'
+      ? { ...item, models: item.models ?? {}, permissions: item.permissions ?? [], skills: item.skills ?? [], connections: item.connections ?? [] }
+      : { name: 'Skill tester', description: 'Tries a skill', instructions: `Use the ${id} skill for this request.`, models: {}, permissions: ['read'], skills: [id], connections: [] };
+  }
+  const definition = { ...normalizeAutomation({ name: `Test: ${name}`, harness, steps: [step], timeoutMinutes: 10 }), id: undefined, items, tryout: true };
+  return { runId: startRun({ automationId: `try:${kind}:${id}`, definition }) };
+}
+
+async function saveAppSettings(body) {
+  const patch = {};
+  const fields = {};
+  const previous = loadSettings();
+  if (body.workspace !== undefined) {
+    const workspace = String(body.workspace).trim().replace(/^~(?=$|[\\/])/, os.homedir());
+    if (!path.isAbsolute(workspace) || path.dirname(workspace) === workspace) fields.workspace = 'Enter the full path to a folder.';
+    else try { ensureDir(workspace); fs.accessSync(workspace, fs.constants.W_OK); patch.workspace = workspace; } catch { fields.workspace = 'Hearth can’t save files in that folder.'; }
+  }
+  if (body.defaultHarness !== undefined) { if (HARNESSES.includes(body.defaultHarness)) patch.defaultHarness = body.defaultHarness; else fields.defaultHarness = 'Choose one.'; }
+  if (body.defaultModels) patch.defaultModels = { copilot: String(body.defaultModels.copilot ?? '').trim(), claude: String(body.defaultModels.claude ?? '').trim() };
+  if (body.approvedRecipients) {
+    const addresses = [...new Set(body.approvedRecipients.map((item) => String(item).trim().toLowerCase()).filter(Boolean))];
+    const bad = addresses.find((item) => !isEmail(item));
+    if (bad) fields.approvedRecipients = `“${bad}” is not an email address.`; else patch.approvedRecipients = addresses;
+  }
+  if (body.retentionDays !== undefined) { const days = Number(body.retentionDays); if (Number.isInteger(days) && days >= 0 && days <= 3650) patch.retentionDays = days; else fields.retentionDays = 'Enter a number of days, or 0 to keep everything.'; }
+  if (body.onboarded !== undefined) patch.onboarded = Boolean(body.onboarded);
+  if (Object.keys(fields).length) throw new UserError('Some settings need another look.', fields);
+  saveSettings(patch);
+  if (patch.workspace && patch.workspace !== previous.workspace) health = { at: Date.now(), value: await repairSchedules() };
+  if (patch.retentionDays !== undefined) applyRetention(patch.retentionDays);
+  return publicSettings();
+}
+
+const describeItem = (kind, item) => ({ ...item, usedBy: usedBy(kind, item.id), folder: itemFolder(kind, item.id) });
+
+export async function handleApi({ method, path: route, query, body }) {
+  const parts = route.split('/').filter(Boolean).map(decodeURIComponent);
+  const [area, id, action, index] = parts;
+  const is = (wantedMethod, ...pattern) => method === wantedMethod && parts.length === pattern.length && pattern.every((part, at) => part === '*' || part === parts[at]);
+
+  if (is('GET', 'bootstrap')) {
+    const nearby = path.join(process.cwd(), '.env');
+    const hasMail = !loadConnections().some((entry) => entry.type === 'smtp') && fs.existsSync(nearby) && /^\s*SMTP_HOST=/m.test(fs.readFileSync(nearby, 'utf8'));
+    return { settings: publicSettings(), empty: !listItems('automations').length, mailFile: hasMail ? nearby : '' };
+  }
+  if (is('GET', 'today')) return today();
+  if (is('GET', 'badge')) return { attention: (await today()).attention.length };
+
+  if (area === 'automations') {
+    if (is('GET', 'automations')) { const connections = loadConnections(); return listItems('automations').map((item) => describeAutomation(item, connections)); }
+    if (is('POST', 'automations')) return saveAutomation(newId('automations', body.name), body, true);
+    if (is('GET', 'automations', '*')) return automationDetail(id);
+    if (is('PUT', 'automations', '*')) { if (!exists('automations', id)) throw missing('This automation no longer exists.'); return saveAutomation(id, body, false); }
+    if (is('DELETE', 'automations', '*')) {
+      if (activeRun(id)) throw new UserError('It is running. Cancel that run first.');
+      const item = readItem('automations', id);
+      deleteItem('automations', id);
+      try { await syncSchedule(id); } catch (error) {
+        if (item && !item.broken) saveItem('automations', id, item);
+        throw new UserError(`It was not deleted, because its schedule could not be removed: ${error.message}`);
+      }
+      setSkipNext(id, false);
+      fs.rmSync(homePath('state', id), { recursive: true, force: true });
+      health.at = 0;
+      return { ok: true };
+    }
+    if (is('POST', 'automations', '*', 'run')) return { runId: startRun({ automationId: id }) };
+    if (is('POST', 'automations', '*', 'skip-next')) { setSkipNext(id, Boolean(body.skip)); return automationDetail(id); }
+    if (is('POST', 'automations', '*', 'forget')) { fs.rmSync(homePath('state', id), { recursive: true, force: true }); return { ok: true }; }
+    if (is('POST', 'automations', '*', 'schedule')) {
+      const item = readItem('automations', id);
+      if (body.on && item && !item.broken) {
+        const problems = automationProblems(item, { connections: loadConnections() });
+        if (Object.keys(problems).length) throw new UserError(`It can’t be scheduled yet. ${Object.values(problems)[0]}`, problems);
+      }
+      await setSchedule(id, Boolean(body.on));
+      health.at = 0;
+      return automationDetail(id);
+    }
+    if (is('POST', 'automations', '*', 'duplicate')) {
+      const item = readItem('automations', id);
+      if (!item || item.broken) throw missing('This automation can’t be copied.');
+      const name = `${item.name} copy`;
+      return saveAutomation(newId('automations', name), { ...item, name, scheduleOn: false }, true);
+    }
+  }
+
+  if (LIBRARY.includes(area)) {
+    if (is('GET', area)) return listItems(area).map((item) => describeItem(area, item));
+    if (is('POST', area)) return describeItem(area, saveItem(area, newId(area, body.name), body, { create: true }));
+    if (is('GET', area, '*')) { const item = readItem(area, id); if (!item) throw missing('This is no longer here.'); return describeItem(area, item); }
+    if (is('PUT', area, '*')) { if (!exists(area, id)) throw missing('This is no longer here.'); return describeItem(area, saveItem(area, id, body)); }
+    if (is('DELETE', area, '*')) {
+      const uses = usedBy(area, id);
+      if (uses.length) throw new UserError(`Still used by ${uses.map((use) => use.name).join(', ')}. Remove it there first.`);
+      deleteItem(area, id);
+      return { ok: true };
+    }
+  }
+  if (is('POST', 'try')) return tryItem(body);
+  if (is('GET', 'templates')) return listTemplates().map(({ id: templateId, name, description, needs }) => ({ id: templateId, name, description, needs }));
+  if (is('POST', 'templates', '*')) return useTemplate(id);
+  if (is('POST', 'import', 'scan')) return scanImport(body.folder);
+  if (is('POST', 'import')) return importItems(body.folder, Array.isArray(body.paths) ? body.paths : []);
+
+  if (area === 'runs') {
+    if (is('GET', 'runs')) return searchRuns(query);
+    if (is('GET', 'runs', '*')) return runDetail(id);
+    if (is('GET', 'runs', '*', 'events')) return all('SELECT id, step_idx, at, type, title, text FROM events WHERE run_id = ? AND id > ? ORDER BY id LIMIT 2000', id, Number(query.get('after')) || 0);
+    if (is('GET', 'runs', '*', 'log', '*')) {
+      const file = stepFile(id, index);
+      if (!fs.existsSync(file)) throw missing('There is no log for this step.');
+      return query.get('download') ? { download: file } : readText(file, 300_000);
+    }
+    if (is('GET', 'runs', '*', 'files', '*')) {
+      const file = stepFile(id, index, query.get('name') ?? '');
+      return query.get('download') ? { download: file } : readText(file, 300_000);
+    }
+    if (is('POST', 'runs', '*', 'cancel')) return cancelRun(id);
+    if (is('POST', 'runs', '*', 'skip-step')) return skipStep(id, Number(body.index));
+    if (is('POST', 'runs', '*', 'handled')) { exec('UPDATE runs SET handled_at = ? WHERE id = ?', body.handled === false ? null : now(), id); return { ok: true }; }
+    if (is('POST', 'runs', '*', 'again')) {
+      const run = getRun(id);
+      if (!run) throw missing('This run is no longer here.');
+      return { runId: startRun({ automationId: run.automation_id, definition: run.definition.tryout ? run.definition : undefined }) };
+    }
+    if (is('DELETE', 'runs', '*')) return deleteRun(id);
+  }
+
+  if (area === 'connections') {
+    if (is('GET', 'connections')) return { connections: describeConnections(), copilotServers: copilotServers(), secretStore: secretStoreLabel() };
+    if (is('POST', 'connections')) return saveConnection({ ...body, id: undefined });
+    if (is('POST', 'connections', 'mail-scan')) {
+      const { values, password } = await readMailSettings(body.file);
+      return { host: values.SMTP_HOST, user: values.SMTP_USER, recipient: values.REPORT_TO || values.SMTP_USER, hasPassword: Boolean(password) };
+    }
+    if (is('POST', 'connections', 'mail-import')) return importMail(body.file);
+    if (is('PUT', 'connections', '*')) return saveConnection({ ...body, id });
+    if (is('DELETE', 'connections', '*')) return deleteConnection(id);
+    if (is('POST', 'connections', '*', 'test')) return testConnection(id);
+    if (is('POST', 'connections', '*', 'send-test')) {
+      if (!getConnection(id)) throw missing('This connection no longer exists.');
+      await sendTestEmail(id, body.to);
+      return { ok: true };
+    }
+  }
+
+  if (is('GET', 'harnesses')) return harnessInfo(query.get('fresh') === '1');
+  if (is('POST', 'harnesses', '*', 'test') && HARNESSES.includes(id)) { const result = await testHarness(id); harnessCache.delete(id); return result; }
+  if (is('GET', 'settings')) return publicSettings();
+  if (is('PUT', 'settings')) return saveAppSettings(body);
+  if (is('GET', 'schedule-health')) return refreshHealth();
+  if (is('POST', 'schedule-health', 'repair')) { health = { at: Date.now(), value: await repairSchedules() }; return health.value; }
+  throw missing('Not found.');
+}

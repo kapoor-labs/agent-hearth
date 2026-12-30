@@ -1,0 +1,20 @@
+{
+  "order": 1,
+  "name": "Folder report",
+  "description": "Tells you which files are new or changed in a folder since the last run. It uses a script only, so it costs nothing to run.",
+  "needs": [],
+  "scripts": {
+    "folder-changes": {
+      "name": "Folder changes",
+      "description": "Lists new, changed and deleted files since the last run.",
+      "inputs": [{ "name": "folder", "label": "Folder to watch", "default": "", "required": true }]
+    }
+  },
+  "automation": {
+    "name": "Folder report",
+    "description": "Lists new, changed and deleted files in a folder.",
+    "steps": [{ "name": "Compare files", "type": "script", "ref": "folder-changes", "inputs": { "folder": "~/Downloads" } }],
+    "schedule": { "type": "daily", "time": "17:00" },
+    "emptyRunNotice": 7
+  }
+}

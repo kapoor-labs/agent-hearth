@@ -1,0 +1,14 @@
+# Secrets and local state
+.env
+*.db
+
+# Node
+node_modules/
+*.tgz
+
+# Editors and tools
+.DS_Store
+.vscode/
+.idea/
+.playwright-mcp/
+_site/

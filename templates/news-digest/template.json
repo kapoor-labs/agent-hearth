@@ -1,0 +1,38 @@
+{
+  "order": 2,
+  "name": "News digest",
+  "description": "Reads news feeds you choose and has an agent write a short digest of what is new. When nothing is new it stops before using the agent.",
+  "needs": ["agent", "email"],
+  "scripts": {
+    "new-feed-items": {
+      "name": "New feed items",
+      "description": "Reads RSS or Atom feeds and keeps only items it has not passed on before.",
+      "inputs": [
+        { "name": "feeds", "label": "Feed addresses, separated by spaces", "default": "", "required": true },
+        { "name": "limit", "label": "Most items per run", "default": "30", "required": false }
+      ]
+    },
+    "remember-feed-items": {
+      "name": "Remember feed items",
+      "description": "Marks the items as done once the digest is written, so a failed run doesn't lose them.",
+      "inputs": []
+    }
+  },
+  "agents": {
+    "digest-writer": {
+      "name": "Digest writer",
+      "description": "Turns a list of news items into a short digest.",
+      "permissions": []
+    }
+  },
+  "automation": {
+    "name": "News digest",
+    "description": "A short digest of what is new in the feeds you follow.",
+    "steps": [
+      { "name": "Collect new items", "type": "script", "ref": "new-feed-items", "inputs": { "feeds": "https://github.blog/feed/ https://hnrss.org/frontpage?points=200", "limit": "30" }, "onFailure": "retry", "retries": 2 },
+      { "name": "Write the digest", "type": "agent", "ref": "digest-writer", "prompt": "Write a digest of these items for a software developer. Lead with the three most important ones, one or two sentences each, then list the rest briefly. Link every item.", "timeoutMinutes": 10 },
+      { "name": "Remember what was covered", "type": "script", "ref": "remember-feed-items" }
+    ],
+    "schedule": { "type": "daily", "time": "08:00" }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "agent-hearth",
+  "version": "0.1.0",
+  "description": "Create, schedule and watch agent automations on your own Mac or Windows PC, using GitHub Copilot CLI or Claude Code.",
+  "keywords": ["agents", "ai-agents", "automation", "scheduler", "copilot-cli", "claude-code", "mcp", "local-first", "launchd", "task-scheduler"],
+  "homepage": "https://kapoor-labs.github.io/agent-hearth/",
+  "repository": { "type": "git", "url": "git+https://github.com/kapoor-labs/agent-hearth.git" },
+  "bugs": "https://github.com/kapoor-labs/agent-hearth/issues",
+  "author": "kapoor-labs",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "agent-hearth": "bin/hearth.js", "hearth": "bin/hearth.js" },
+  "files": ["bin", "src", "ui", "templates"],
+  "engines": { "node": ">=24" },
+  "os": ["darwin", "win32"],
+  "scripts": {
+    "start": "node bin/hearth.js",
+    "test": "node --test --test-concurrency=4 \"test/*.test.js\"",
+    "test:live": "node test/live-scheduler.mjs"
+  }
+}

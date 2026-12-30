@@ -1,0 +1,8 @@
+{"type":"session.start","data":{"selectedModel":"claude-haiku-4.5"}}
+{"type":"assistant.message","data":{"model":"claude-haiku-4.5","content":""}}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01McCDvofCNGYcwXTrbb2Ufv","toolName":"hearth_test-secret_number","toolTitle":"secret_number","arguments":{},"mcpServerName":"hearth_test","mcpToolName":"secret_number"}}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01XtA4whzjfhTBgnR1PVhG3n","toolName":"bash","toolTitle":"Running command","arguments":{"command":"ls | head -2","description":"List first 2 entries in current directory"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_01McCDvofCNGYcwXTrbb2Ufv","success":true,"result":{"content":"4417"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_01XtA4whzjfhTBgnR1PVhG3n","success":true,"result":{"content":"note.txt\n<shellId: 0 completed with exit code 0>"}}}
+{"type":"assistant.message","data":{"model":"claude-haiku-4.5","content":"The secret number is **4417**.\n\nThe first 2 entries in the current directory are:\n- note.txt"}}
+{"type":"result","exitCode":0,"usage":{"premiumRequests":0.33,"totalApiDurationMs":2570,"sessionDurationMs":4058,"codeChanges":{"linesAdded":0,"linesRemoved":0,"filesModified":[]}}}
