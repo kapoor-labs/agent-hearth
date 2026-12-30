@@ -11,10 +11,17 @@
 ## Start it
 
 ```sh
-npx github:kapoor-labs/agent-hearth
+npx --allow-git=root github:kapoor-labs/agent-hearth
 ```
 
-Hearth opens in your browser. You need [Node.js 24](https://nodejs.org) or newer. To run agents you also need [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [Claude Code](https://code.claude.com/docs), signed in. Automations made only of scripts need neither.
+Hearth opens in your browser. You need [Node.js 24](https://nodejs.org) or newer and [Git](https://git-scm.com). To run agents you also need [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [Claude Code](https://code.claude.com/docs), signed in. Automations made only of scripts need neither.
+
+npm 12 and later only download from GitHub when you allow it, which is what `--allow-git=root` does. You can also get a copy and start it without npm:
+
+```sh
+git clone https://github.com/kapoor-labs/agent-hearth
+node agent-hearth/bin/hearth.js
+```
 
 You can close the window afterwards. Schedules belong to macOS or Windows, so they carry on while you're signed in.
 
@@ -67,11 +74,13 @@ The [tutorial](docs/tutorial.md) has a complete example.
 
 ## Command line
 
+From your copy of the repository:
+
 ```sh
-npx github:kapoor-labs/agent-hearth list               # your automations
-npx github:kapoor-labs/agent-hearth run <automation>   # run one now and wait
-npx github:kapoor-labs/agent-hearth cancel <run>
-npx github:kapoor-labs/agent-hearth status             # what is running, and whether schedules are in place
+node bin/hearth.js list               # your automations
+node bin/hearth.js run <automation>   # run one now and wait
+node bin/hearth.js cancel <run>
+node bin/hearth.js status             # what is running, and whether schedules are in place
 ```
 
 To remove Hearth, switch off or delete your automations first, so that nothing stays scheduled. Delete your connections to clear their saved passwords.

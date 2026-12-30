@@ -41,7 +41,7 @@ They are drafts, written in the first person for you to change. Check that the s
 Before:
 
 - [ ] In the repository's **Settings**, under **Social preview**, upload `docs/media/social.png`
-- [ ] Run `npx github:kapoor-labs/agent-hearth` on a computer that has never had it
+- [ ] Run `npx --allow-git=root github:kapoor-labs/agent-hearth` on a computer that has never had it
 - [ ] Try one automation with the real Claude Code, and update "What has been tested"
 - [ ] Optional: publish to npm with `npm publish`, then change the start command in the README, website and tutorial to `npx agent-hearth`
 

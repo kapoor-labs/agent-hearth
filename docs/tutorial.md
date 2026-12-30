@@ -8,7 +8,7 @@ It takes about 15 minutes. The steps are the same on a Mac and on Windows.
 
 You need:
 
-- [Node.js 24](https://nodejs.org) or newer
+- [Node.js 24](https://nodejs.org) or newer, and [Git](https://git-scm.com)
 - [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [Claude Code](https://code.claude.com/docs), installed and signed in
 
 ## 1. Start Hearth
@@ -16,7 +16,7 @@ You need:
 Run this in a terminal:
 
 ```sh
-npx github:kapoor-labs/agent-hearth
+npx --allow-git=root github:kapoor-labs/agent-hearth
 ```
 
 Hearth opens in your browser. The first time, it shows a short welcome page. Under **Check what your agents run on**, press **Test** next to the one you use. When it says it's working, go down to **Something of your own** and choose **Start from scratch**.
