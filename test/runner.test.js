@@ -178,7 +178,8 @@ test('closes a run whose process was killed, and ends what it left running', asy
   const row = await until(() => one("SELECT s.*, r.pid FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.automation_id = 'crash' AND s.child_mark IS NOT NULL"), 'step to start');
   child.kill('SIGKILL');
   await done;
-  assert.ok(isAlive(row.child_pid));
+  // Windows ends a step together with the process that started it.
+  if (process.platform !== 'win32') assert.ok(isAlive(row.child_pid));
   assert.equal(await recover({ recheckMs: 0 }), 1);
   assert.equal(getRun(row.run_id).status, 'failed');
   await until(() => !isAlive(row.child_pid), 'leftover step to end');
