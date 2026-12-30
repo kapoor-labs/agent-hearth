@@ -92,7 +92,7 @@ Hearth is new, so here is exactly what has run:
 | | Tested with |
 |---|---|
 | macOS and Copilot CLI | The real tool, including real scheduled runs |
-| Windows | Written, but not yet run on a Windows computer |
+| Windows | Automatic tests on a GitHub Windows machine, including a job started by Task Scheduler. Not yet used day to day, or with the real Copilot CLI or Claude Code |
 | Claude Code | A stand-in that follows its documentation, not yet the real tool |
 
 If something doesn't work for you, please [report it](https://github.com/kapoor-labs/agent-hearth/issues).
