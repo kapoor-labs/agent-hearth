@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { all, exec, now, one, update } from '../core/db.js';
+import { all, exec, getRun, now, one, update } from '../core/db.js';
 import { runDir } from '../core/paths.js';
 import { closeCopy } from './worktree.js';
+import { emailRun } from './notify.js';
 import { isAlive, killPid, processMark } from './process.js';
 
 const STALE_MS = 60_000;
@@ -27,6 +28,7 @@ async function close(run, message) {
   exec('DELETE FROM locks WHERE run_id = ?', run.id);
   clearPrivate(run.id);
   await closeCopy(run.id).catch(() => {});
+  await emailRun({ runId: run.id, definition: getRun(run.id).definition });
   return true;
 }
 

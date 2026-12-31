@@ -91,7 +91,8 @@ export function runRow(run, { showName = true } = {}) {
   const live = progressText(run);
   return h('li', { class: 'row run-row link-row' }, stamp(run),
     h('div', null, h('h3', null, h('a', { href: `/runs/${run.id}`, 'data-key': run.id }, showName ? run.automation_name : run.error || run.summary || live || TRIGGERS[run.trigger] || 'Run')),
-      showName && h('p', { class: 'sub' }, live || run.error || run.summary || TRIGGERS[run.trigger])),
+      showName && h('p', { class: 'sub' }, live || run.error || run.summary || TRIGGERS[run.trigger]),
+      run.found && h('p', { class: 'sub' }, `In the result: ${run.found}`)),
     h('div', { class: 'when', title: exact(run.created_at) }, when(run.created_at)), h('div', { class: 'took' }, ticking(run)));
 }
 

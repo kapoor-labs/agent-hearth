@@ -263,7 +263,7 @@ function describe(item) {
   const last = history.find((run) => !live(run));
   return {
     ...item, steps: item.steps.map(withNames), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext: skips.has(item.id),
-    problems: problemsOf(item), last: last ? publicRun(last) : null, active: active ? publicRun(active) : null, emptyStreak: streak < 0 ? done.length : streak,
+    problems: problemsOf(item), last: last ? publicRun(last) : null, lastFinished: done[0] ? publicRun(done[0]) : null, active: active ? publicRun(active) : null, emptyStreak: streak < 0 ? done.length : streak,
   };
 }
 
@@ -285,10 +285,10 @@ function detail(id) {
 function today() {
   const items = store.automations.map(describe);
   const attention = [];
-  for (const { id, name, last, emptyRunNotice, emptyStreak, scheduleOn, problems } of items) {
-    if (last?.status === 'failed' && !last.handled_at) attention.push({ type: 'failed', id, name, runId: last.id, message: last.error, at: last.finished_at });
+  for (const { id, name, lastFinished, emptyRunNotice, emptyStreak, scheduleOn, problems } of items) {
+    if (lastFinished?.status === 'failed' && !lastFinished.handled_at) attention.push({ type: 'failed', id, name, runId: lastFinished.id, message: lastFinished.error, at: lastFinished.finished_at });
     if (scheduleOn && Object.keys(problems).length) attention.push({ type: 'setup', id, name, message: `Its next run will fail. ${Object.values(problems)[0]}` });
-    if (emptyRunNotice && last && emptyStreak >= emptyRunNotice && !last.handled_at) attention.push({ type: 'empty', id, name, runId: last.id, scheduled: scheduleOn, message: `The last ${emptyStreak} runs found nothing.`, at: last.finished_at });
+    if (emptyRunNotice && lastFinished && emptyStreak >= emptyRunNotice && !lastFinished.handled_at) attention.push({ type: 'empty', id, name, runId: lastFinished.id, scheduled: scheduleOn, message: `The last ${emptyStreak} runs found nothing.`, at: lastFinished.finished_at });
   }
   const real = (run) => !run.private.tryout;
   for (const run of newest((entry) => real(entry) && entry.outcome === 'review' && !entry.handled_at)) attention.push({ type: 'review', id: run.automation_id, name: run.automation_name, runId: run.id, message: run.summary, at: run.finished_at });
@@ -300,16 +300,31 @@ function today() {
   };
 }
 
+/** The words around a match, for results that match only in their text. */
+function excerpt(text, wanted) {
+  const flat = (text ?? '').replace(/\s+/g, ' ');
+  const at = flat.toLowerCase().indexOf(wanted.toLowerCase());
+  if (at < 0) return '';
+  const start = Math.max(0, at - 60);
+  const end = at + wanted.length + 60;
+  return `${start ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`;
+}
+
 function searchRuns(query) {
   const text = query.get('q')?.toLowerCase();
   const days = Number(query.get('days'));
   const wanted = (key, value) => !query.get(key) || query.get(key) === value;
+  const inResult = (run) => run.steps.map((step) => step.contents?.['result.md']).find((result) => result?.toLowerCase().includes(text));
   const found = newest((run) => run.private.tryout === (query.get('tests') === '1') && wanted('automation', run.automation_id) && wanted('status', run.status) && wanted('outcome', run.outcome) && wanted('trigger', run.trigger)
     && (!query.get('harness') || run.steps.some((step) => step.harness === query.get('harness'))) && (!days || Date.now() - Date.parse(run.created_at) < days * 86_400_000)
-    && (!text || [run.automation_name, run.summary, run.error].some((value) => value?.toLowerCase().includes(text))));
+    && (!text || [run.automation_name, run.summary, run.error].some((value) => value?.toLowerCase().includes(text)) || inResult(run)));
   const offset = Number(query.get('offset')) || 0;
+  const withFound = (run) => {
+    if (!text || [run.automation_name, run.summary, run.error].some((value) => value?.toLowerCase().includes(text))) return run;
+    return { ...run, found: excerpt(inResult(run), text) };
+  };
   const names = new Map(runs.filter((run) => !run.private.tryout).map((run) => [run.automation_id, run.automation_name]));
-  return { total: found.length, runs: found.slice(offset, offset + 40).map(publicRun), automations: [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
+  return { total: found.length, runs: found.slice(offset, offset + 40).map(publicRun).map(withFound), automations: [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 function runDetail(run) {
@@ -317,6 +332,7 @@ function runDetail(run) {
   return {
     ...publicRun(run), tryout, ask: definition.ask, overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: step.type === 'repeat' ? step.name || 'Repeat until approved' : stepTitle(step), type: step.type, max: step.max })), folder: `${settings.dataFolder}/runs/${run.id}`,
     automationExists: Boolean(find('automations', run.automation_id)), result: '', steps: run.steps.map(({ contents, ...step }) => step),
+    continueFrom: null, continued: null,
   };
 }
 
@@ -358,7 +374,7 @@ function removeItem(kind, id, uses) {
 }
 
 function saveAutomation(id, body) {
-  const { refName, scheduleText, next, skipNext, problems, last, active, emptyStreak, insights, runs: past, stateSaved, ...rest } = body;
+  const { refName, scheduleText, next, skipNext, problems, last, lastFinished, active, emptyStreak, insights, runs: past, stateSaved, ...rest } = body;
   const item = { description: '', folder: '', separateCopy: false, projectSetup: false, ask: { folder: false, requirements: false }, setupCommand: '', harness: settings.defaultHarness, overlap: 'skip', timeoutMinutes: 60, limits: { credits: 0, dollars: 0 }, emptyRunNotice: 3, notify: null, ...rest, id };
   if (item.schedule.type === 'manual') item.scheduleOn = false;
   const paused = Boolean(item.scheduleOn) && Object.keys(problemsOf(item)).length > 0;
@@ -464,6 +480,7 @@ const ROUTES = {
   },
   'POST runs/*/handled': ({ run, body }) => { run.handled_at = body?.handled === false ? null : iso(Date.now()); changed(); return { ok: true }; },
   'POST runs/*/again': ({ run }) => (run.private.tryout ? start(run.private.definition, true) : startWith(need('automations', run.automation_id), run.given)),
+  'POST runs/*/continue': () => { throw new DemoError('The demo can’t continue a run. Use Run again instead.'); },
   'DELETE runs/*': ({ run }) => { if (live(run)) throw new DemoError('Cancel this run first.'); runs.splice(runs.indexOf(run), 1); changed(); return { ok: true }; },
 
   'GET connections': () => ({ connections: store.connections.map(describeConnection), copilotServers: ['github'], secretStore: settings.secretStore }),

@@ -1,5 +1,6 @@
 import { deliver } from '../connections/index.js';
 import { escapeHtml, renderMarkdown } from '../core/markdown.js';
+import { exec, getRun, now, update } from '../core/db.js';
 
 const HEADLINES = { results: 'Found something', nothing: 'Nothing to report', review: 'Needs your review', unknown: 'Finished' };
 const MAX_BODY = 60_000;
@@ -42,4 +43,17 @@ export async function sendRunEmail(details) {
   if (!message) return false;
   await deliver(details.definition.notify.connection, message);
   return true;
+}
+
+/** Sends the email a finished run asked for, and records on the run how that went. */
+export async function emailRun({ runId, definition, resultText = '', streak = 0 }) {
+  if (definition.tryout) return;
+  const addEvent = (type, text) => exec('INSERT INTO events (run_id, step_idx, at, type, title, text) VALUES (?, NULL, ?, ?, NULL, ?)', runId, now(), type, text);
+  try {
+    if (await sendRunEmail({ run: getRun(runId), definition, resultText, streak })) addEvent('info', `Emailed the result to ${definition.notify.to}.`);
+  } catch (problem) {
+    addEvent('error', `The email could not be sent: ${problem.message}`);
+    const { status, summary } = getRun(runId);
+    update('runs', { id: runId }, { ...(status === 'succeeded' ? { outcome: 'review' } : {}), summary: `${summary ? `${summary} ` : ''}The email could not be sent.` });
+  }
 }

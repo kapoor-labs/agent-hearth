@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, ok INTEGER, message TEXT
 `;
 
 // Added after the first release. Existing databases get them the first time they are opened.
-const ADDED = { runs: { loops: 'TEXT', copy: 'TEXT', setup: 'TEXT' }, steps: { round: 'INTEGER', rounds: 'INTEGER' } };
+const ADDED = { runs: { loops: 'TEXT', copy: 'TEXT', setup: 'TEXT', result: 'TEXT' }, steps: { round: 'INTEGER', rounds: 'INTEGER' } };
 
 function addColumns(handle) {
   for (const [table, columns] of Object.entries(ADDED)) {

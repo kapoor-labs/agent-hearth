@@ -7,12 +7,13 @@ import { ensureDir, runDir, writeFileAtomic } from '../core/paths.js';
 import { loadConnections } from '../connections/index.js';
 import { localModelProblem, localModels } from '../harness/local.js';
 import { addHistory, changeText, readHistory, runRepeat } from './loop.js';
-import { sendRunEmail } from './notify.js';
+import { emailRun } from './notify.js';
 import { runOutcome, sumUsage } from './outcome.js';
 import { isAlive } from './process.js';
 import { projectRoot, projectSetup, setupSummary, setupText } from './project.js';
 import { clearPrivate, recover } from './recover.js';
-import { modelOf, runStep, stateFolder } from './step.js';
+import { carryOver } from './resume.js';
+import { modelOf, runStep, stateFolder, stepFolder } from './step.js';
 import { SETUP_MINUTES, closeCopy, openCopy, runSetup, saveCopy, tidyCopy } from './worktree.js';
 
 const HEARTBEAT_MS = 5000;
@@ -125,6 +126,7 @@ export async function runAutomation(automationId, { trigger = 'manual', runId, g
     await closeCopy(runId).catch(() => {});
     update('runs', { id: runId }, { status: 'failed', error: `Hearth hit a problem: ${error.message}`, finished_at: now() });
     exec("UPDATE steps SET status = 'not_run' WHERE run_id = ? AND status IN ('pending', 'running')", runId);
+    await emailRun({ runId, definition });
   } finally {
     control.close();
     exec('DELETE FROM locks WHERE run_id = ?', runId);
@@ -265,6 +267,8 @@ async function execute({ runId, automationId, definition, control }) {
       }
       if (result.stopReason === 'timeout') result.error = `It didn't finish within ${step.timeoutMinutes} ${step.timeoutMinutes === 1 ? 'minute' : 'minutes'}.`;
       if (!result.error) {
+        // A script's printed text is saved nowhere else, and continuing a failed run needs it.
+        if (result.text) writeFileAtomic(path.join(stepFolder(runId, idx, stepName(step, definition.items)), 'text.md'), result.text);
         update('steps', row, { ...done, status: 'succeeded', outcome: result.outcome, summary: result.summary, metrics: result.metrics, error: null });
         if (!slot.reviews && !slot.tests) Object.assign(metrics, result.metrics);
         return { ...result, status: 'succeeded', dir: result.outputDir };
@@ -282,7 +286,17 @@ async function execute({ runId, automationId, definition, control }) {
     return { status: 'ended' };
   }
 
-  for (let position = 0; position < definition.steps.length && !error && !control.ended && !stopEarly; position++) {
+  if (definition.resume && !error) {
+    try {
+      const kept = carryOver({ runId, definition, cwd });
+      ({ input, resultText, softFailure } = kept);
+      if (resultText) resultFrom = 'step';
+      Object.assign(metrics, kept.metrics);
+      addEvent(null)({ type: 'info', text: `Continuing from step ${definition.resume.position + 1}. The steps before it were not run again.` });
+    } catch (problem) { error = problem.message; }
+  }
+
+  for (let position = definition.resume?.position ?? 0; position < definition.steps.length && !error && !control.ended && !stopEarly; position++) {
     const step = definition.steps[position];
     const places = slots.filter((slot) => slot.position === position);
 
@@ -328,7 +342,7 @@ async function execute({ runId, automationId, definition, control }) {
   const usage = sumUsage(steps);
   const text = [resultText, resultFrom === 'loop' && loops.at(-1)?.reason && `**How it ended:** ${loops.at(-1).reason}`, closed && whereChangesAre(closed)].filter(Boolean).join('\n\n');
   if (text) writeFileAtomic(path.join(runDir(runId), 'result.md'), `${text}\n`);
-  const finish = { finished_at: now(), usage, metrics };
+  const finish = { finished_at: now(), usage, metrics, result: text ? text.slice(0, 200_000) : null };
   const unapproved = loops.filter((loop) => loop.ended !== 'approved');
   const ranOut = control.ended === 'run-timeout' && loops.length > 0;
   if (control.ended === 'cancel') Object.assign(finish, { status: 'cancelled', summary: 'Cancelled by you.' });
@@ -355,14 +369,7 @@ async function execute({ runId, automationId, definition, control }) {
   update('runs', { id: runId }, finish);
   if (definition.tryout || finish.status === 'cancelled') return;
 
-  try {
-    const sent = await sendRunEmail({ run: getRun(runId), definition, resultText: text, streak: emptyStreak(automationId) });
-    if (sent) addEvent(null)({ type: 'info', text: `Emailed the result to ${definition.notify.to}.` });
-  } catch (problem) {
-    addEvent(null)({ type: 'error', text: `The email could not be sent: ${problem.message}` });
-    const { summary } = getRun(runId);
-    update('runs', { id: runId }, { ...(finish.status === 'succeeded' ? { outcome: 'review' } : {}), summary: `${summary ? `${summary} ` : ''}The email could not be sent.` });
-  }
+  await emailRun({ runId, definition, resultText: text, streak: emptyStreak(automationId) });
 }
 
 function whereChangesAre(copy) {

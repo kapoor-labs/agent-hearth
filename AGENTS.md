@@ -13,7 +13,7 @@ A local web app that creates, schedules and monitors agent automations, running 
 ## Layout
 
 - `src/core`: definitions, settings, SQLite, schedules, paths
-- `src/runner`: one process per run; steps, locks, cancel, skip, recovery, redaction, email. `loop.js` holds the rules for repeats, `worktree.js` makes the separate copy of a project, and `project.js` finds the project's own instructions, skills, agents, tool servers and hooks
+- `src/runner`: one process per run; steps, locks, cancel, skip, recovery, redaction, email. `loop.js` holds the rules for repeats, `worktree.js` makes the separate copy of a project, and `project.js` finds the project's own instructions, skills, agents, tool servers and hooks, and `resume.js` continues a failed run from the step that failed
 - `src/harness`: one adapter per CLI. Nothing else may know which CLI is in use. `local.js` finds models that run on this computer
 - `src/scheduler`: launchd and Task Scheduler
 - `src/connections`: email, MCP, API keys, and where secrets are kept

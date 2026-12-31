@@ -140,7 +140,7 @@ Then edit the automation, tick **Email me the result**, and enter your address. 
 
 - **The run failed.** Open it and choose the step marked **Failed**. The reason is at the top, and the full log is under **Details**.
 - **The agent step says the model isn't available.** Your plan may not include it. Choose another one in **Settings**.
-- **The agent failed, and now the stories are gone.** The script marks stories as seen before the agent runs. Use **Forget what it has seen**, then run it again. The News digest example avoids this with a third step that marks items as seen only after the agent has finished.
+- **The agent failed, and now the stories are gone.** The script marks stories as seen before the agent runs. Open the failed run and choose **Continue from step 2** to give the agent the same stories again. Or use **Forget what it has seen**, then run it again. The News digest example avoids this with a third step that marks items as seen only after the agent has finished.
 - **It works, but keeps finding nothing.** Hearth tells you on **Today** after several empty runs in a row. Try fewer points, or pause it.
 
 ## What to try next
