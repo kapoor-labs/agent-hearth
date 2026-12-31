@@ -60,6 +60,24 @@ test('refuses requests that another website could cause', async () => {
   assert.equal((await get('/agents')).length, 1);
 });
 
+test('answers at the web address you set, and only there', async () => {
+  const web = (method, url, headers = {}) => send(method, url, { ...(method !== 'GET' && { body: {} }), headers: { host: 'hearth.example.com', ...headers } });
+  const save = (webAddress) => send('PUT', '/api/settings', { body: { webAddress } });
+  assert.equal((await web('GET', '/')).status, 403);
+  for (const bad of ['http://hearth.example.com', 'https://hearth.example.com/path', 'hearth', '10.0.0.4', 'hearth.example.com:4177', '*.example.com']) assert.ok((await save(bad)).json.fields?.webAddress, bad);
+  assert.equal((await save(' https://Hearth.example.com/ ')).json.webAddress, 'hearth.example.com');
+
+  assert.equal((await send('GET', '/api/runs', { signedIn: false, headers: { host: 'hearth.example.com' } })).status, 401);
+  assert.match((await web('GET', `/?key=${accessKey()}`)).headers['set-cookie'][0], /HttpOnly; Secure; SameSite=Lax/);
+  assert.equal((await web('GET', '/api/runs')).status, 200);
+  assert.equal((await web('POST', '/api/schedule-health/repair', { origin: 'https://hearth.example.com' })).status, 200);
+  for (const origin of ['http://hearth.example.com', 'https://evil.example', `http://127.0.0.1:${port}`]) assert.equal((await web('POST', '/api/schedule-health/repair', { origin })).status, 403, origin);
+  assert.equal((await send('GET', '/api/runs', { headers: { host: 'other.example.com' } })).status, 403);
+
+  assert.equal((await save('')).json.webAddress, '');
+  assert.equal((await web('GET', '/')).status, 403);
+});
+
 test('serves nothing outside the screens folder', async () => {
   for (const url of ['/../package.json', '/%2e%2e/package.json', '/..%2f..%2fpackage.json', '/js/../../package.json']) {
     assert.doesNotMatch((await send('GET', url)).text, /"agent-hearth"/, url);

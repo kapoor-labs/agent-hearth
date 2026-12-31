@@ -17,6 +17,7 @@ const defaults = () => ({
   defaultModels: { copilot: COPILOT_MODEL, claude: '' },
   approvedRecipients: [],
   retentionDays: 60,
+  webAddress: '',
   env: {},
 });
 
@@ -43,6 +44,16 @@ export function accessKey() {
   const settings = loadSettings();
   if (settings.accessKey) return settings.accessKey;
   return saveSettings({ accessKey: crypto.randomBytes(24).toString('base64url') }).accessKey;
+}
+
+/** Turns “dashboard.example.com” or “https://dashboard.example.com/” into its host name. Null when it is neither. */
+export function webHost(value) {
+  const given = String(value ?? '').trim();
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(given) ? given : `https://${given}`);
+    const plain = url.protocol === 'https:' && !url.port && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash;
+    return plain && /^([a-z\d]([a-z\d-]*[a-z\d])?\.)+[a-z][a-z\d-]*[a-z\d]$/.test(url.hostname) ? url.hostname : null;
+  } catch { return null; }
 }
 
 export function isEmail(value) {

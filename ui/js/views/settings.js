@@ -9,7 +9,7 @@ export async function settingsView(context) {
   const { page } = context;
   const [settings, harnesses, panel, health] = await Promise.all([get('/settings'), get('/harnesses'), harnessPanel(), get('/schedule-health')]);
   state.settings = settings;
-  const make = () => ({ workspace: state.settings.workspace, defaultHarness: state.settings.defaultHarness, defaultModels: { ...state.settings.defaultModels }, approvedRecipients: [...state.settings.approvedRecipients], retentionDays: String(state.settings.retentionDays) });
+  const make = () => ({ workspace: state.settings.workspace, defaultHarness: state.settings.defaultHarness, defaultModels: { ...state.settings.defaultModels }, approvedRecipients: [...state.settings.approvedRecipients], retentionDays: String(state.settings.retentionDays), webAddress: state.settings.webAddress ?? '' });
   const draft = make();
   let last = JSON.stringify(draft);
   const dirty = () => JSON.stringify(draft) !== last;
@@ -32,7 +32,10 @@ export async function settingsView(context) {
     section('Email', null, h('div', { class: 'form' }, field({ label: 'Approved recipients', name: 'approvedRecipients', control: input(draft.approvedRecipients.join(', '), (value) => set('approvedRecipients')(value.split(/[,;\s]+/).filter(Boolean)), { spellcheck: 'false' }), help: 'Hearth only emails these addresses. Separate them with commas.' }))),
     section('Files', null, h('div', { class: 'form' },
       folderField({ label: 'Workspace folder', name: 'workspace', value: draft.workspace, onchange: set('workspace'), help: 'Your agents, skills, scripts and automations are plain files here, so you can keep them in Git. Changing this doesn’t move existing files.' }),
-      field({ label: 'Keep runs for (days)', name: 'retentionDays', control: input(draft.retentionDays, set('retentionDays'), { type: 'number', min: 0, max: 3650, class: 'short' }), help: 'Older logs and results are deleted. 0 keeps everything.' }))));
+      field({ label: 'Keep runs for (days)', name: 'retentionDays', control: input(draft.retentionDays, set('retentionDays'), { type: 'number', min: 0, max: 3650, class: 'short' }), help: 'Older logs and results are deleted. 0 keeps everything.' }))),
+    section('Web address', null, h('div', { class: 'form' },
+      h('p', { class: 'field quiet' }, 'To use Hearth from your phone or another computer, send an https address to it, for example with Cloudflare Tunnel. Put a sign-in in front of it, such as Cloudflare Access, because anyone who gets in can run commands on this computer.'),
+      field({ label: 'Address', name: 'webAddress', control: input(draft.webAddress, set('webAddress'), { spellcheck: 'false', autocapitalize: 'off', inputmode: 'url', placeholder: 'hearth.example.com' }), help: h('span', null, 'After saving, run ', h('code', null, 'hearth'), ' in a terminal. It prints a private link to open once on each device. Leave this empty to use Hearth only on this computer.') }))));
 
   redraw(page, [
     pageHead({ title: 'Settings' }),

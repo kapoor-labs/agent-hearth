@@ -4,7 +4,7 @@ const PROJECT = `${HOME}/projects/tidepool`;
 
 export const settings = {
   workspace: `${HOME}/Hearth`, onboarded: true, defaultHarness: 'copilot', defaultModels: { copilot: 'claude-sonnet-5.5', claude: 'sonnet' },
-  approvedRecipients: ['sam@example.com'], retentionDays: 90, dataFolder: `${HOME}/Library/Application Support/Hearth`,
+  approvedRecipients: ['sam@example.com'], retentionDays: 90, webAddress: '', dataFolder: `${HOME}/Library/Application Support/Hearth`,
   secretStore: 'macOS Keychain', scheduler: 'macOS (launchd)', platform: 'darwin', home: HOME,
 };
 

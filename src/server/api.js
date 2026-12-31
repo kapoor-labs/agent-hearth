@@ -6,7 +6,7 @@ import { HARNESSES, RUNTIMES, UserError, asksFirst, automationProblems, deleteIt
 import { planSlots } from '../core/plan.js';
 import { ensureDir, homePath, isInside, packageRoot, readJson, runDir } from '../core/paths.js';
 import { describeSchedule, nextRuns } from '../core/schedule.js';
-import { isEmail, loadSettings, saveSettings } from '../core/settings.js';
+import { isEmail, loadSettings, saveSettings, webHost } from '../core/settings.js';
 import { copilotServers, deleteConnection, describeConnections, getConnection, importMail, loadConnections, readMailSettings, saveConnection, sendTestEmail, testConnection } from '../connections/index.js';
 import { secretStoreLabel } from '../connections/secrets.js';
 import { harnessStatus, testHarness } from '../harness/index.js';
@@ -270,6 +270,7 @@ async function saveAppSettings(body) {
     if (bad) fields.approvedRecipients = `“${bad}” is not an email address.`; else patch.approvedRecipients = addresses;
   }
   if (body.retentionDays !== undefined) { const days = Number(body.retentionDays); if (Number.isInteger(days) && days >= 0 && days <= 3650) patch.retentionDays = days; else fields.retentionDays = 'Enter a number of days, or 0 to keep everything.'; }
+  if (body.webAddress !== undefined) { const host = String(body.webAddress).trim() && webHost(body.webAddress); if (host === null) fields.webAddress = 'Enter an https address without a path, such as hearth.example.com.'; else patch.webAddress = host; }
   if (body.onboarded !== undefined) patch.onboarded = Boolean(body.onboarded);
   if (Object.keys(fields).length) throw new UserError('Some settings need another look.', fields);
   saveSettings(patch);

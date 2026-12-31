@@ -53,6 +53,7 @@ function changeFeed() {
   let timer;
   let seen;
   let own = 0;
+  let beat;
   const version = () => `${db().prepare('PRAGMA data_version').get().data_version}.${own}`;
   const check = () => {
     try {
@@ -67,9 +68,9 @@ function changeFeed() {
     add(response) {
       response.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream' });
       response.write('retry: 2000\n\n');
-      if (!clients.size) { seen = version(); timer = setInterval(check, 600); }
+      if (!clients.size) { seen = version(); timer = setInterval(check, 600); beat = setInterval(() => { for (const client of clients) client.write(': still here\n\n'); }, 30_000); }
       clients.add(response);
-      response.on('close', () => { clients.delete(response); if (!clients.size) clearInterval(timer); });
+      response.on('close', () => { clients.delete(response); if (!clients.size) { clearInterval(timer); clearInterval(beat); } });
     },
   };
 }
@@ -88,8 +89,12 @@ export function createServer() {
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     const send = (status, value) => { response.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)); };
     try {
-      if (!hosts.includes(request.headers.host)) return send(403, { error: 'Open Hearth at its own address.' });
-      const url = new URL(request.url, `http://${request.headers.host}`);
+      const { host } = request.headers;
+      const { webAddress } = loadSettings();
+      const isWeb = Boolean(webAddress) && host === webAddress;
+      if (!isWeb && !hosts.includes(host)) return send(403, { error: 'Hearth doesn’t know this address. Open Hearth on the computer it runs on, and add the address under Settings, Web address.' });
+      const origins = isWeb ? [`https://${webAddress}`] : hosts.map((name) => `http://${name}`);
+      const url = new URL(request.url, `http://${host}`);
       const cookieName = `hearth_${port}`;
       const cookie = (request.headers.cookie ?? '').split(';').map((part) => part.trim().split('=')).find(([name]) => name === cookieName)?.[1];
       const isChange = !['GET', 'HEAD'].includes(request.method);
@@ -98,7 +103,8 @@ export function createServer() {
       if (url.pathname === '/api/hello') return send(200, { app: 'hearth', proof: proof(url.searchParams.get('challenge')?.slice(0, 100)) });
       if (!isApi && url.searchParams.has('key')) {
         if (!matches(url.searchParams.get('key'), accessKey())) { response.writeHead(403, { ...HEADERS, 'Content-Type': TYPES['.html'] }); return response.end(fs.readFileSync(path.join(UI, 'locked.html'))); }
-        response.writeHead(302, { ...HEADERS, 'Set-Cookie': `${cookieName}=${accessKey()}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`, Location: url.pathname });
+        // A sign-in page in front of the web address sends people here from another site, and a Strict cookie would be left out.
+        response.writeHead(302, { ...HEADERS, 'Set-Cookie': `${cookieName}=${accessKey()}; HttpOnly; ${isWeb ? 'Secure; SameSite=Lax' : 'SameSite=Strict'}; Path=/; Max-Age=31536000`, Location: url.pathname });
         return response.end();
       }
       const signedIn = matches(cookie, accessKey());
@@ -106,7 +112,7 @@ export function createServer() {
       if (isApi) {
         if (!signedIn) return send(401, { error: 'Open Hearth from the terminal again.' });
         // Another website can make a browser send requests here, but it can't add this header or fake its own origin.
-        if (isChange && (request.headers['x-hearth'] !== '1' || (request.headers.origin && !hosts.includes(request.headers.origin.replace(/^http:\/\//, ''))))) return send(403, { error: 'This request did not come from Hearth.' });
+        if (isChange && (request.headers['x-hearth'] !== '1' || (request.headers.origin && !origins.includes(request.headers.origin)))) return send(403, { error: 'This request did not come from Hearth.' });
         if (url.pathname === '/api/stream') return feed.add(response);
         const result = await handleApi({ method: request.method, path: url.pathname.slice(4), query: url.searchParams, body: await readBody(request) });
         if (isChange) feed.touch();
@@ -138,6 +144,8 @@ const listen = (server, port) => new Promise((resolve, reject) => {
   server.listen(port, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
 });
 
+const webLink = () => { const { webAddress } = loadSettings(); return webAddress ? `\nOn other devices: https://${webAddress}/?key=${accessKey()}` : ''; };
+
 /** True when the program on that port is this same Hearth. It has to prove it knows the access key. */
 async function isAlreadyOpen(port) {
   try {
@@ -160,7 +168,7 @@ export async function openApp({ port: first = 4177, open = true } = {}) {
       if (error.code !== 'EADDRINUSE' || port >= first + 10) throw error;
       if (await isAlreadyOpen(port)) {
         const url = `http://127.0.0.1:${port}/?key=${accessKey()}`;
-        console.log(`Hearth is already open at ${url}`);
+        console.log(`Hearth is already open at ${url}${webLink()}`);
         if (open) openBrowser(url);
         return null;
       }
@@ -168,7 +176,7 @@ export async function openApp({ port: first = 4177, open = true } = {}) {
   }
   captureEnvironment();
   const url = `http://127.0.0.1:${port}/?key=${accessKey()}`;
-  console.log(`Hearth is open at ${url}\nSchedules and running automations carry on after you close this window.`);
+  console.log(`Hearth is open at ${url}${webLink()}\nSchedules and running automations carry on after you close this window.`);
   if (open) openBrowser(url);
 
   const upkeep = () => recover().catch((error) => console.error(error));

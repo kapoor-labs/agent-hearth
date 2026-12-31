@@ -71,6 +71,7 @@ You can switch this off for any automation. The agents can edit files and run co
 
 - There is no Hearth account, server or tracking. Your agents still use Copilot or Claude, under your own plan.
 - Hearth listens only on this computer, and only the browser it opened can use it.
+- To reach it from your phone or another computer, put an https address with its own sign-in in front of it, for example Cloudflare Tunnel with Cloudflare Access, and add that address under **Settings**, **Web address**. Each device also needs the private link that `hearth` prints.
 - Agents can only read files until you allow more. Scripts run as you, with your access, so treat them like any program you run.
 - Passwords and keys go in macOS Keychain, or are encrypted for your Windows account. They are never shown again and are removed from logs.
 - Result emails go only to addresses you approved. For a project, they name the branch that has the changes.
