@@ -125,9 +125,16 @@ function outputFiles(runId, step) {
   const root = path.join(stepFolder(runId, step.idx, step.name), 'output');
   if (!fs.existsSync(root)) return [];
   const real = fs.realpathSync(root);
-  return fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).slice(0, 500)
-    .map((entry) => path.join(entry.parentPath, entry.name)).filter((file) => isInside(real, fs.realpathSync(file)))
-    .map((file) => ({ name: path.relative(root, file).replaceAll('\\', '/'), size: fs.statSync(file).size }));
+  return fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).slice(0, 500).flatMap((entry) => {
+    const file = path.join(entry.parentPath, entry.name);
+    try {
+      return isInside(real, fs.realpathSync(file)) ? [{ name: path.relative(root, file).replaceAll('\\', '/'), size: fs.statSync(file).size }] : [];
+    } catch (error) {
+      // A step that is still running can remove or rename a file after it was listed.
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  });
 }
 
 const readText = (file, limit) => {

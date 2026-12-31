@@ -3,10 +3,11 @@ import { go } from '../app.js';
 import { state } from '../state.js';
 import { h, redraw } from '../dom.js';
 import { button, confirmBox, emptyState, exact, HARNESS, linkButton, pageHead, plural, progressText, section, stamp, toast, took, TRIGGERS, when, whenInline } from '../ui.js';
-import { cancelButton, runNow, scheduleButton, skipNextButton } from './actions.js';
+import { cancelButton, cloneButton, runNow, scheduleButton, skipNextButton } from './actions.js';
 
 const nextText = (item) => (item.scheduleOn && item.next[0] ? (item.skipNext ? `Next run skipped, then ${when(item.next[1])}` : `Next: ${when(item.next[0])}`) : item.schedule.type === 'manual' ? '' : 'Paused');
 
+const EMAILED = { always: ' after every run', useful: ' when it finds something, needs review or fails', problem: ' when it needs review or fails' };
 const stepTitle = (step) => step.name || step.refName || (step.type === 'repeat' ? 'Repeat until approved' : 'Not chosen');
 const stepLine = (step, mark, item) => h('li', null, h('span', { class: 'knot' }, mark), h('h3', null, stepTitle(step)), step.type === 'repeat'
   ? [h('p', { class: 'quiet small' }, `Repeats until the last step approves, ${plural(step.max, 'round')} at most`), h('ol', { class: 'thread inner' }, step.steps.map((inner, at) => stepLine(inner, 'abcdefghij'[at], item)))]
@@ -20,7 +21,7 @@ export async function automationsView(context) {
       h('div', null, h('h3', null, h('a', { href: `/automations/${item.id}`, 'data-key': item.id }, item.name)),
         h('p', { class: 'sub' }, item.broken || (Object.keys(item.problems).length ? `Not ready: ${Object.values(item.problems)[0]}` : item.description || item.steps.map(stepTitle).join(', then '))),
         h('p', { class: 'meta' }, h('span', null, item.scheduleText), h('span', null, nextText(item)), item.last && h('span', null, `Last run ${whenInline(item.last.created_at)}`))),
-      h('div', { class: 'actions' }, item.active ? stamp(item.active) : item.last && stamp(item.last), item.active ? cancelButton(item.active) : !item.broken && runNow(item)))))
+      h('div', { class: 'actions' }, item.active ? stamp(item.active) : item.last && stamp(item.last), !item.broken && cloneButton(item), item.active ? cancelButton(item.active) : !item.broken && runNow(item)))))
       : emptyState('No automations yet', 'Start with an example you can change, or build your own from a script or an agent.', linkButton('See examples', '/welcome'), linkButton('Start from scratch', '/automations/new', { kind: 'plain' })),
   ]));
 }
@@ -66,7 +67,7 @@ export async function automationView(context, id) {
     const problems = Object.values(item.problems);
     const canSchedule = item.schedule.type !== 'manual';
     redraw(page, [
-      pageHead({ title: item.name, lede: item.description, back, actions: [linkButton('Edit', `/automations/${id}/edit`, { icon: 'edit', kind: 'plain' }), item.active ? linkButton('See running', `/runs/${item.active.id}`, { icon: 'eye' }) : runNow(item, '')] }),
+      pageHead({ title: item.name, lede: item.description, back, actions: [cloneButton(item, 'plain'), linkButton('Edit', `/automations/${id}/edit`, { icon: 'edit', kind: 'plain' }), item.active ? linkButton('See running', `/runs/${item.active.id}`, { icon: 'eye' }) : runNow(item, '')] }),
       problems.length > 0 && h('div', { class: 'notice' }, h('div', null, h('b', null, 'Not ready to run. '), problems.join(' ')), linkButton('Fix', `/automations/${id}/edit`)),
       item.emptyRunNotice > 0 && item.emptyStreak >= item.emptyRunNotice && h('div', { class: 'notice' }, h('div', null, h('b', null, `The last ${item.emptyStreak} runs found nothing. `), 'Consider changing what it looks for, running it less often, or pausing it.')),
       item.insights.count > 0 && section('Is it worth running?', `Last ${plural(item.insights.count, 'finished run')}`, historyChart(item.insights)),
@@ -76,9 +77,8 @@ export async function automationView(context, id) {
           section('Schedule', null, h('div', { class: 'field' },
             h('h3', null, item.scheduleText), canSchedule && h('p', { class: 'quiet' }, item.scheduleOn ? (item.skipNext ? ['The run at ', whenInline(item.next[0]), ' will be skipped. Then: ', when(item.next[1])] : ['Next: ', when(item.next[0])]) : 'The schedule is off.'),
             h('div', { class: 'actions field' }, canSchedule ? scheduleButton(item, again) : linkButton('Add a schedule', `/automations/${id}/edit`, { kind: 'plain' }), item.scheduleOn && skipNextButton(item, again)))),
-          section('Steps', null, h('ol', { class: 'thread field' }, item.steps.map((step, index) => stepLine(step, index + 1, item)))),
-          section('More', null, h('div', { class: 'actions field' }, button('Duplicate', { icon: 'copy', kind: 'text', onclick: async () => { const copy = await post(`/automations/${id}/duplicate`); toast('Copied. Its schedule is off.'); await go(`/automations/${copy.id}/edit`); } }),
-            item.stateSaved && button('Forget what it has seen', { icon: 'refresh', kind: 'text', onclick: async () => { if (await confirmBox({ title: 'Forget what it has seen?', message: 'It starts fresh, so items or ideas you already got may come back once.', action: 'Forget' })) { await post(`/automations/${id}/forget`); toast('Forgotten.'); await again(); } } }), deleteButton)))),
+          section('Steps', null, h('ol', { class: 'thread field' }, item.steps.map((step, index) => stepLine(step, index + 1, item))), item.notify && h('p', { class: 'quiet small' }, `Then the result is emailed to ${item.notify.to}${EMAILED[item.notify.when]}.`)),
+          section('More', null, h('div', { class: 'actions field' }, item.stateSaved && button('Forget what it has seen', { icon: 'refresh', kind: 'text', onclick: async () => { if (await confirmBox({ title: 'Forget what it has seen?', message: 'It starts fresh, so items or ideas you already got may come back once.', action: 'Forget' })) { await post(`/automations/${id}/forget`); toast('Forgotten.'); await again(); } } }), deleteButton)))),
     ]);
   });
 }

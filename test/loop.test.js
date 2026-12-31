@@ -42,6 +42,7 @@ before(() => {
   git(project, 'commit', '-q', '-m', 'Start');
   fs.writeFileSync(path.join(project, 'readme.md'), 'Hello, unfinished\n');
 });
+const { composeRunEmail } = await import('../src/runner/notify.js');
 after(() => { closeDb(); box.cleanup(); });
 
 test('repeats until the reviewer approves, on a branch, without touching the project folder', async () => {
@@ -68,6 +69,13 @@ test('repeats until the reviewer approves, on a branch, without touching the pro
   assert.ok(!fs.existsSync(run.copy.root));
   assert.deepEqual(run.copy.changes, { files: 1, added: 2, removed: 0 });
   assert.match(result(run), new RegExp(`On the branch \`${run.copy.branch}\``));
+
+  const definition = { name: 'Approve', notify: { connection: 'mail', to: 'me@example.com', when: 'always' } };
+  const email = composeRunEmail({ run, definition, resultText: 'x'.repeat(70_000), streak: 0 });
+  assert.match(email.text, new RegExp(`Branch with the changes: ${run.copy.branch}\nProject: `));
+  assert.ok(email.html.includes(`>${run.copy.branch}</code>`));
+  assert.match(composeRunEmail({ run: { ...run, status: 'failed', error: 'It broke.' }, definition, resultText: '', streak: 0 }).text, new RegExp(`It broke\\.\n\nBranch with the changes: ${run.copy.branch}`));
+  assert.match(composeRunEmail({ run: { ...run, copy: { ...run.copy, removed: true } }, definition, resultText: '', streak: 0 }).text, /there is no branch/);
 
   const next = await runAutomation('approve');
   assert.match(prompt(next, 0).prompt, /What earlier runs did[\s\S]*Approved after 2 rounds/);

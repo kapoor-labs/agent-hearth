@@ -1,8 +1,14 @@
 import { post } from '../api.js';
+import { go } from '../app.js';
 import { button, confirmBox, toast } from '../ui.js';
 import { startAutomation } from './start.js';
 
 export const runNow = (item, kind = 'plain') => button('Run now', { icon: 'play', kind, key: `run-${item.id}`, onclick: () => startAutomation(item) });
+export const cloneButton = (item, kind = 'text') => button('Clone', { icon: 'copy', kind, key: `clone-${item.id}`, onclick: async () => {
+  const copy = await post(`/automations/${item.id}/duplicate`);
+  toast(`Cloned as “${copy.name}”.${item.scheduleOn ? ' Its schedule is off.' : ''}`);
+  await go(`/automations/${copy.id}/edit`);
+} });
 export const cancelButton = (run, kind = 'plain') => button('Cancel run', { icon: 'stop', kind, key: `cancel-${run.id}`, onclick: async () => {
   if (!(await confirmBox({ title: 'Cancel this run?', message: 'It stops now. Anything it has already done, such as files it saved or changes it made, stays as it is.', action: 'Cancel run' }))) return;
   await post(`/runs/${run.id}/cancel`);

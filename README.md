@@ -73,7 +73,7 @@ You can switch this off for any automation. The agents can edit files and run co
 - Hearth listens only on this computer, and only the browser it opened can use it.
 - Agents can only read files until you allow more. Scripts run as you, with your access, so treat them like any program you run.
 - Passwords and keys go in macOS Keychain, or are encrypted for your Windows account. They are never shown again and are removed from logs.
-- Result emails go only to addresses you approved.
+- Result emails go only to addresses you approved. For a project, they name the branch that has the changes.
 - Hearth has no npm dependencies.
 
 Everything else is plain files in `~/Library/Application Support/Hearth` or `%LOCALAPPDATA%\Hearth`.
