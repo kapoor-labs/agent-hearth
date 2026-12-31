@@ -1,8 +1,8 @@
 {
   "name": "agent-hearth",
-  "version": "1.1.1",
-  "description": "Create, schedule and watch agent automations on your own Mac or Windows PC, using GitHub Copilot CLI or Claude Code.",
-  "keywords": ["agents", "ai-agents", "automation", "scheduler", "copilot-cli", "claude-code", "mcp", "local-first", "launchd", "task-scheduler"],
+  "version": "1.2.0",
+  "description": "Run Copilot CLI and Claude Code in loops and on schedules, on your own computer, and see what each run got you.",
+  "keywords": ["ai-agents", "coding-agents", "agent-loop", "multi-agent", "automation", "scheduler", "copilot-cli", "github-copilot", "claude-code", "mcp", "local-llm", "lm-studio", "local-first"],
   "homepage": "https://kapoor-labs.github.io/agent-hearth/",
   "repository": { "type": "git", "url": "git+https://github.com/kapoor-labs/agent-hearth.git" },
   "bugs": "https://github.com/kapoor-labs/agent-hearth/issues",

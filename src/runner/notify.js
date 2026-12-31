@@ -26,9 +26,11 @@ export function composeRunEmail({ run, definition, resultText, streak }) {
   const metrics = Object.entries(run.metrics ?? {}).map(([name, value]) => `${name}: ${value}`).join(' · ');
   const { copy } = run;
   const branch = copy && !copy.removed ? copy.branch : '';
-  const where = branch ? `Branch with the changes: ${branch}\nProject: ${copy.repo}` : copy ? 'No files were changed, so there is no branch.' : '';
+  const pull = copy?.pull;
+  const pullLabel = pull?.draft ? 'Draft pull request' : 'Pull request';
+  const where = branch ? `${pull ? `${pullLabel}: ${pull.url}\n` : ''}Branch with the changes: ${branch}\nProject: ${copy.repo}` : copy ? 'No files were changed, so there is no branch.' : '';
   const whereHtml = branch
-    ? `<p style="margin:0 0 12px">Branch with the changes: <code style="font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#f4eee3;padding:2px 6px;border-radius:4px;word-break:break-all">${escapeHtml(branch)}</code><br><span style="color:#5a5047;font-size:14px">Project: ${escapeHtml(copy.repo)}</span></p>`
+    ? `<p style="margin:0 0 12px">${pull ? `${pullLabel}: <a href="${escapeHtml(pull.url)}" style="color:#8f3f20">${escapeHtml(pull.url)}</a><br>` : ''}Branch with the changes: <code style="font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#f4eee3;padding:2px 6px;border-radius:4px;word-break:break-all">${escapeHtml(branch)}</code><br><span style="color:#5a5047;font-size:14px">Project: ${escapeHtml(copy.repo)}</span></p>`
     : where && `<p style="margin:0 0 12px">${escapeHtml(where)}</p>`;
   return {
     to: definition.notify.to,

@@ -98,7 +98,7 @@ export function normalizeAutomation(data) {
     id: data.id, name: text(data.name).trim(), description: text(data.description).trim(),
     harness: HARNESSES.includes(data.harness) ? data.harness : loadSettings().defaultHarness,
     folder: text(data.folder).trim(),
-    separateCopy: Boolean(data.separateCopy), setupCommand: text(data.setupCommand).trim(),
+    separateCopy: Boolean(data.separateCopy), pullRequest: Boolean(data.separateCopy && data.pullRequest), setupCommand: text(data.setupCommand).trim(),
     projectSetup: Boolean(data.projectSetup),
     ask: { folder: Boolean(data.ask?.folder), requirements: Boolean(data.ask?.requirements) },
     steps: (Array.isArray(data.steps) ? data.steps : []).map((step) => (step.type === 'repeat' ? normalizeRepeat(step) : normalizeStep(step))),

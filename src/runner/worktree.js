@@ -32,18 +32,18 @@ export async function repositoryProblem(folder) {
 }
 
 /** Makes a separate checkout on its own branch, so the user's folder and branch are never touched. */
-export async function openCopy({ runId, name, folder }) {
+export async function openCopy({ runId, name, folder, start }) {
   const problem = await repositoryProblem(folder);
   if (problem) throw new Error(problem);
   const repo = await git(folder, ['rev-parse', '--show-toplevel']);
   const inner = await git(folder, ['rev-parse', '--show-prefix']);
-  const base = await git(folder, ['rev-parse', 'HEAD']);
+  const base = start ?? await git(folder, ['rev-parse', 'HEAD']);
   const baseBranch = await git(folder, ['branch', '--show-current']);
   const uncommitted = (await git(folder, ['status', '--porcelain'])).split('\n').filter(Boolean).length;
   const branch = `hearth/${slug(name) || 'automation'}-${runId}`;
   const root = path.join(ensureDir(copiesDir()), runId);
   await git(repo, ['worktree', 'add', '--quiet', '-b', branch, root, base]);
-  const copy = { runId, repo, root, cwd: path.join(root, inner), branch, base, head: base, baseBranch, uncommitted, open: true, tree: await git(root, ['rev-parse', 'HEAD^{tree}']) };
+  const copy = { runId, repo, root, cwd: path.join(root, inner), branch, base, origin: base, head: base, baseBranch, uncommitted, open: true, tree: await git(root, ['rev-parse', 'HEAD^{tree}']) };
   update('runs', { id: runId }, { copy });
   return copy;
 }

@@ -148,7 +148,7 @@ export async function runRepeat({ runId, step, slots, plan, definition, copy, co
       feedback = { text: 'The user skipped the review. Check the work against the plan yourself and finish what is missing.' };
     } else {
       const overruled = result.verdict === 'approved' && !testsPass;
-      const because = overruled ? `The reviewer approved, but that doesn’t count because ${record.test ? `of this: ${TESTS[record.test.result]}` : 'nothing was tested'}.` : '';
+      const because = overruled ? `The reviewer approved, but that doesn’t count because ${record.test ? `of this: ${TESTS[record.test.result]}` : 'nothing was tested'}.` : result.verdict === 'unclear' ? 'The reviewer approved without counting the checks, so this doesn’t count as approval.' : '';
       Object.assign(record, { verdict: overruled ? 'changes' : result.verdict ?? 'unclear', summary: [because, result.summary || (result.verdict ? '' : 'The reviewer gave no clear verdict, so this doesn’t count as approval.')].filter(Boolean).join(' '), checklist: result.checklist });
       review = { text: result.text, dir: result.dir };
       feedback = { text: [because, result.text || result.summary || 'The reviewer gave no details. Check the work against the plan yourself.'].filter(Boolean).join('\n\n'), dir: result.dir };
@@ -190,7 +190,7 @@ export function readHistory(folder) {
   return fs.readFileSync(historyFile(folder), 'utf8').split(/\n(?=## )/).slice(-HISTORY_KEEP).join('\n').trim();
 }
 
-export function addHistory(folder, { loops, summary, branch }) {
-  const entry = `## ${new Date().toISOString().slice(0, 10)}\n\n${[summary, ...loops.map((loop) => loop.reason), branch && `The changes are on the branch ${branch}. They may not be merged yet.`].filter(Boolean).join('\n')}`;
+export function addHistory(folder, { loops, summary, branch, pull }) {
+  const entry = `## ${new Date().toISOString().slice(0, 10)}\n\n${[summary, ...loops.map((loop) => loop.reason), branch && `The changes are on the branch ${branch}${pull ? `, in the pull request ${pull}` : ''}. They may not be merged yet.`].filter(Boolean).join('\n')}`;
   writeFileAtomic(historyFile(folder), `${[readHistory(folder), entry].filter(Boolean).join('\n\n')}\n`);
 }

@@ -2,22 +2,24 @@
 
 **Name:** Hearth
 
-**Tagline:** Schedule AI agents on your own computer
+**Tagline:** Put your coding agents to work. Know if it was worth it.
 
-**Description:** Build automations from agents, skills and scripts, schedule them on your Mac or Windows PC, and see which ones are worth keeping. Works with the Copilot CLI or Claude Code you already have. Free and open source.
+**Description:** Hearth runs Copilot CLI and Claude Code in loops and on schedules, on your own computer. One agent plans, one builds, one tests, and the work goes back until it passes or reaches your limit. See what each run got you, and what it cost. Free and open source.
 
 **Topics:** Developer Tools, Artificial Intelligence, Open Source
 
-**Gallery:** `hearth.mp4`, `today.png`, `history.png`, `tutorial-automation.png`, `tutorial-run.png`
+**Gallery:** `hearth.mp4`, `loop.png`, `history.png`, `steps.png`
 
 **First comment:**
 
 Hi, I'm the maker of Hearth.
 
-I had an agent on a daily schedule that never failed and never found anything useful. I only noticed when I went and read its reports.
+I wanted to give my coding agents a job and walk away, and that raised two problems. An agent that checks its own work is easily satisfied. And a scheduled agent can finish without errors every day and still find nothing.
 
-Hearth is what I wanted instead. You put scripts and agents in order and choose when they run. Each run is marked by whether it worked and whether it was any use. When an automation keeps coming back empty, Hearth tells you, so you can change it or stop it.
+So Hearth splits the job. A lead plans, a developer builds, a tester checks, and the lead approves the work or sends it back. It all happens on a separate Git branch, and nothing is merged for you. Every run also shows what it found and what it cost.
 
-It runs on your own computer, with your own Copilot or Claude plan. It's an early version, and the README lists what has been tested.
+I ran it on its own code. The pull requests are public, linked from the README, along with what went wrong.
 
-The demo works in your browser with made-up data. I'd like to know which automation you'd build first.
+It's early. I've used it on a Mac with Copilot CLI. Claude Code has only been tested against a stand-in, and the README says exactly what has been tested.
+
+You can click through a loop in your browser, with made-up data. What would you give it to improve first?

@@ -1,5 +1,5 @@
-// Builds the website: the front page, the tutorial, and a demo made of the app's own screens.
-// `node scripts/build-site.mjs --serve` also shows it on this computer.
+// Builds the website: the front page, the tutorials, and a demo made of the app's own screens.
+// `node scripts/build-site.mjs --serve` also shows it on this computer. Set PORT to use another port than 4180.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -30,26 +30,39 @@ write('demo/index.html', read('ui/index.html')
   .replace('<html lang="en">', `<html lang="en" data-base="${base}/demo" data-version="${version}">`)
   .replace('<title>Hearth</title>', '<title>Hearth demo</title>\n  <meta name="description" content="Try Hearth in your browser, with made-up data.">')
   .replaceAll('"/fonts/', `"${base}/fonts/`).replace('"/icon.svg"', `"${base}/demo/icon.svg"`).replace('"/app.css">', `"${base}/demo/app.css">\n  <link rel="stylesheet" href="${base}/demo/demo/demo.css">`)
-  .replace('<div class="shell">', `<aside class="demo-bar" aria-label="About this demo"><span>This is a demo with made-up data. Nothing really runs, and nothing is saved.</span><a href="${base}/#start">Get Hearth</a></aside>\n  <div class="shell">`)
+  .replace('<div class="shell">', `<aside class="demo-bar" aria-label="About this demo"><span>This is a demo with made-up data. Nothing really runs or is saved.</span><a href="${base}/demo/?to=/runs/demo-loop">See an agent loop</a><button type="button" data-copy="npx agent-hearth">Copy <code>npx agent-hearth</code></button><a href="${base}/#start">Get Hearth</a></aside>\n  <div class="shell">`)
   .replace('<script type="module" src="/js/app.js">', `<script type="module" src="${base}/demo/demo/server.js"></script>\n  <script type="module" src="${base}/demo/js/app.js">`));
 copy('ui/icon.svg', 'demo/icon.svg');
 
 // The app's Markdown leaves out images and local links on purpose, so they are added back here.
-const tutorial = read('docs/tutorial.md');
-const kept = [];
-const keep = (html) => `KEPT${kept.push(html) - 1}KEPT`;
-const content = renderMarkdown(tutorial
-  .replace(/^!\[([^\]]*)\]\(media\/([^)]+)\)$/gm, (_, alt, file) => keep(`<img src="../media/${file}" alt="${alt}" width="1200" height="750" loading="lazy">`))
-  .replace(/\[([^\]]+)\]\(\.\.\/README\.md(#[^)]+)?\)/g, (_, label, hash = '') => `[${label}](https://github.com/kapoor-labs/agent-hearth${hash})`))
-  .replace(/(?:<p>)?KEPT(\d+)KEPT(?:<\/p>)?/g, (_, index) => kept[index])
-  .replace(/<(\/?)h([2-6])>/g, (_, slash, level) => `<${slash}h${level - 1}>`);
-write('tutorial/index.html', read('site/page.html').replace('{{title}}', /^# (.+)$/m.exec(tutorial)[1]).replace('{{description}}', 'Build an automation that reads the news and picks what matters to you, every morning.').replace('{{content}}', () => content));
+const github = 'https://github.com/kapoor-labs/agent-hearth/blob/main';
+const page = (markdown) => {
+  const kept = [];
+  const keep = (html) => `KEPT${kept.push(html) - 1}KEPT`;
+  return renderMarkdown(markdown
+    .replace(/^!\[([^\]]*)\]\(\.\.\/media\/([^)]+)\)$/gm, (_, alt, file) => keep(`<img src="${base}/media/${file}" alt="${alt}" width="1200" height="750" loading="lazy">`))
+    .replace(/\[([^\]]+)\]\(([a-z-]+)\.md\)/g, (_, label, name) => keep(`<a href="${base}/tutorial/${name}/">${label}</a>`))
+    .replace(/\[([^\]]+)\]\(\.\.\/([a-z-]+\.md(?:#[^)]+)?)\)/g, (_, label, file) => `[${label}](${github}/docs/${file})`))
+    .replace(/<p>KEPT(\d+)KEPT<\/p>|KEPT(\d+)KEPT/g, (_, alone, inline) => kept[alone ?? inline])
+    .replace(/<(\/?)h([2-6])>/g, (_, slash, level) => `<${slash}h${level - 1}>`);
+};
+for (const [file, address, description] of [
+  ['README', 'tutorial', 'Put your coding agents to work: improve a project, build a feature, or run something every morning.'],
+  ['improve-a-project', 'tutorial/improve-a-project', 'Let a lead, a developer and a tester find and make improvements in your project, on a separate branch.'],
+  ['build-a-feature', 'tutorial/build-a-feature', 'Describe a feature, and let three agents build and check it until every requirement is met.'],
+  ['every-morning', 'tutorial/every-morning', 'Build an automation that reads the news and picks what matters to you, every morning.'],
+]) {
+  const markdown = read(`docs/tutorials/${file}.md`);
+  const values = { title: /^# (.+)$/m.exec(markdown)[1], description, address: `https://kapoor-labs.github.io${base}/${address}/`, content: page(markdown), back: file === 'README' ? '' : `<p class="back"><a href="${base}/tutorial/">All tutorials</a></p>` };
+  write(`${address}/index.html`, read('site/page.html').replace(/\{\{(\w+)\}\}/g, (_, name) => values[name] ?? base));
+}
 
 const leftover = read('_site/demo/index.html').match(/(?:src|href)="\/(?!agent-hearth)[^"]*"/);
 if (leftover) throw new Error(`The demo still has an address that only works in the app: ${leftover[0]}`);
 console.log('Built _site');
 
 if (process.argv.includes('--serve')) {
+  const port = Number(process.env.PORT) || 4180;
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif', '.mp4': 'video/mp4', '.woff2': 'font/woff2' };
   http.createServer((request, response) => {
     const { pathname } = new URL(request.url, 'http://localhost');
@@ -58,5 +71,5 @@ if (process.argv.includes('--serve')) {
     const found = pathname.startsWith(`${base}/`) && fs.existsSync(file);
     if (!found) file = path.join(out, '404.html');
     response.writeHead(found ? 200 : 404, { 'Content-Type': types[path.extname(file)] ?? 'text/plain' }).end(fs.readFileSync(file));
-  }).listen(4180, '127.0.0.1', () => console.log(`http://localhost:4180${base}/`));
+  }).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}${base}/`));
 }

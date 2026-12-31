@@ -10,11 +10,12 @@ import { addHistory, changeText, readHistory, runRepeat } from './loop.js';
 import { emailRun } from './notify.js';
 import { runOutcome, sumUsage } from './outcome.js';
 import { isAlive } from './process.js';
+import { openPull, preparePull } from './pull.js';
 import { projectRoot, projectSetup, setupSummary, setupText } from './project.js';
 import { clearPrivate, recover } from './recover.js';
 import { carryOver } from './resume.js';
 import { modelOf, runStep, stateFolder, stepFolder } from './step.js';
-import { SETUP_MINUTES, closeCopy, openCopy, runSetup, saveCopy, tidyCopy } from './worktree.js';
+import { SETUP_MINUTES, closeCopy, openCopy, repositoryProblem, runSetup, saveCopy, tidyCopy } from './worktree.js';
 
 const HEARTBEAT_MS = 5000;
 const POLL_MS = 400;
@@ -91,7 +92,7 @@ export async function runAutomation(automationId, { trigger = 'manual', runId, g
     trigger = row.trigger;
   } else {
     definition = readItem('automations', automationId);
-    if (!definition) throw new Error(`There is no automation called “${automationId}”.`);
+    if (!definition) throw new Error(`There is no automation called “${automationId}”. “hearth list” shows the ones you have, and you add new ones in the app.`);
     if (asksFirst(definition) && trigger !== 'schedule') {
       definition = withGiven(definition, given);
       const problems = automationProblems(definition, { connections: loadConnections(), starting: true });
@@ -195,7 +196,11 @@ async function execute({ runId, automationId, definition, control }) {
 
   if (!error && definition.separateCopy) {
     try {
-      copy = await openCopy({ runId, name: definition.name, folder: definition.folder });
+      const problem = await repositoryProblem(definition.folder);
+      if (problem) throw new Error(problem);
+      const start = definition.pullRequest ? await preparePull(definition.folder) : null;
+      copy = await openCopy({ runId, name: definition.name, folder: definition.folder, start });
+      if (start) addEvent(null)({ type: 'info', text: 'Your folder is behind GitHub, so this run starts from the newest version there. Your folder stays as it is.' });
       addEvent(null)({ type: 'info', text: `Working in a separate copy of the project, on the branch ${copy.branch}.${copy.uncommitted ? ` ${copy.uncommitted} uncommitted ${copy.uncommitted === 1 ? 'change' : 'changes'} in your folder ${copy.uncommitted === 1 ? 'is' : 'are'} not part of it.` : ''}` });
       if (definition.setupCommand) {
         addEvent(null)({ type: 'info', text: `Setting up the copy: ${definition.setupCommand}` });
@@ -235,7 +240,8 @@ async function execute({ runId, automationId, definition, control }) {
     const event = addEvent(idx);
     const attempts = (retry ?? (step.onFailure === 'retry' ? step.retries : 0)) + 1;
     const about = [...(given.about ?? [])];
-    if (copy) about.push(`You are working in a separate copy of the project, on its own branch: ${copy.root}. Stay inside it. Don’t commit, push, merge, switch branches or publish. Changes are saved for you. You can read GitHub issues and pull requests (such as “gh pr list” and “gh pr view”), but don’t open or change any. Pushing, “gh api”, “gh release” and “gh repo” are blocked, and a blocked command stops everything on the same line.`);
+    if (copy) about.push(`You are working in a separate copy of the project, on its own branch: ${copy.root}. Stay inside it. Don’t commit, push, merge, switch branches or publish. Changes are saved for you. This folder is deleted when the run ends, so if you tell the user how to try the work, have them switch to the branch ${copy.branch} in their own project first, and don’t send them to this folder. You can read GitHub issues and pull requests (such as “gh pr list” and “gh pr view”), but don’t open or change any. Pushing, “gh api”, “gh release” and “gh repo” are blocked, and a blocked command stops everything on the same line.`);
+    if (copy && definition.pullRequest) about.push('When this run ends, Hearth pushes the branch and opens a pull request itself. The text of the last step becomes its description, and anyone who can see the repository can read it. If you write that text, start it with a “# ” heading that says what changed, in under 70 characters, and leave out private details and folders on this computer.');
     const spent = [];
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -340,9 +346,8 @@ async function execute({ runId, automationId, definition, control }) {
   exec("UPDATE steps SET status = 'not_run' WHERE run_id = ? AND status = 'pending'", runId);
   const steps = getSteps(runId);
   const usage = sumUsage(steps);
-  const text = [resultText, resultFrom === 'loop' && loops.at(-1)?.reason && `**How it ended:** ${loops.at(-1).reason}`, closed && whereChangesAre(closed)].filter(Boolean).join('\n\n');
-  if (text) writeFileAtomic(path.join(runDir(runId), 'result.md'), `${text}\n`);
-  const finish = { finished_at: now(), usage, metrics, result: text ? text.slice(0, 200_000) : null };
+  const summaryText = [resultText, resultFrom === 'loop' && loops.at(-1)?.reason && `**How it ended:** ${loops.at(-1).reason}`].filter(Boolean).join('\n\n');
+  const finish = { finished_at: now(), usage, metrics };
   const unapproved = loops.filter((loop) => loop.ended !== 'approved');
   const ranOut = control.ended === 'run-timeout' && loops.length > 0;
   if (control.ended === 'cancel') Object.assign(finish, { status: 'cancelled', summary: 'Cancelled by you.' });
@@ -364,7 +369,24 @@ async function execute({ runId, automationId, definition, control }) {
     if (closed?.problem) { outcome = 'review'; summary = `${summary} ${closed.problem}`.trim(); }
     Object.assign(finish, softFailure ? { status: 'succeeded', outcome: 'review', summary: `${summary ? `${summary} ` : ''}${softFailure}` } : { status: 'succeeded', outcome, summary });
   }
-  if (loops.length && definition.id && finish.status !== 'cancelled') addHistory(stateDir, { loops, summary: finish.summary ?? finish.error, branch: closed && !closed.removed && closed.branch });
+  if (definition.pullRequest && closed?.commits && !closed.problem && finish.status === 'succeeded') {
+    const draft = unapproved.length > 0 || Boolean(softFailure) || (repeats && !loops.length);
+    try {
+      const pull = await openPull({ copy: closed, name: definition.name, runId, text: summaryText, draft, note: draft && `**Not finished:** ${[...unapproved.map((loop) => loop.reason), softFailure].filter(Boolean).join(' ') || 'This work was not reviewed.'}` });
+      addEvent(null)({ type: 'info', text: `Opened a ${pull.draft ? 'draft ' : ''}pull request: ${pull.url}` });
+    } catch (problem) {
+      closed.pullProblem = problem.message;
+      update('runs', { id: runId }, { copy: closed });
+      addEvent(null)({ type: 'error', text: `The pull request could not be opened. ${problem.message}` });
+      Object.assign(finish, { outcome: 'review', summary: `${finish.summary ? `${finish.summary} ` : ''}The pull request could not be opened. ${problem.message}` });
+    }
+  }
+  const text = [summaryText, closed && whereChangesAre(closed)].filter(Boolean).join('\n\n');
+  if (text) {
+    writeFileAtomic(path.join(runDir(runId), 'result.md'), `${text}\n`);
+    finish.result = text.slice(0, 200_000);
+  }
+  if (loops.length && definition.id && finish.status !== 'cancelled') addHistory(stateDir, { loops, summary: finish.summary ?? finish.error, branch: closed && !closed.removed && closed.branch, pull: closed?.pull?.url });
   fs.rmSync(path.join(runDir(runId), 'empty'), { recursive: true, force: true });
   update('runs', { id: runId }, finish);
   if (definition.tryout || finish.status === 'cancelled') return;
@@ -375,5 +397,5 @@ async function execute({ runId, automationId, definition, control }) {
 function whereChangesAre(copy) {
   if (copy.removed) return '## Where the changes are\n\nNo files were changed, so no branch was kept.';
   if (copy.problem) return `## Where the changes are\n\n${copy.problem}`;
-  return `## Where the changes are\n\nOn the branch \`${copy.branch}\` in \`${copy.repo}\`. Nothing was merged or pushed. ${changeText(copy.changes)}.\n\nTo see them: \`git diff ${copy.base.slice(0, 10)}...${copy.branch}\``;
+  return `## Where the changes are\n\nOn the branch \`${copy.branch}\` in \`${copy.repo}\`. ${copy.pull ? `${copy.pull.draft ? 'Draft pull request' : 'Pull request'}: ${copy.pull.url}. Nothing was merged.` : copy.pushed ? 'The branch was pushed. Nothing was merged.' : 'Nothing was merged or pushed.'} ${changeText(copy.changes)}.\n\nTo see them: \`git diff ${copy.base.slice(0, 10)}...${copy.branch}\``;
 }

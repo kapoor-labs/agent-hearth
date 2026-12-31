@@ -27,7 +27,7 @@ export async function welcomeView(context) {
   drawMail(connections.find((entry) => entry.type === 'smtp'));
   const step = (number, title, ...children) => h('li', null, h('span', { class: 'knot', 'aria-hidden': 'true' }, number), h('h2', null, title), children);
   redraw(page, h('div', { class: 'welcome' },
-    pageHead({ title: settings.onboarded ? 'Start with an example' : 'Give your agents a routine', lede: 'Hearth runs agents and scripts on this computer, when you want or on a schedule, and shows you what they did.' }),
+    pageHead({ title: settings.onboarded ? 'Start with an example' : 'Put your agents to work', lede: 'Hearth runs agents and scripts on this computer, in loops and on schedules, and shows what each run got you.' }),
     h('ol', { class: 'thread' },
       step(1, 'Check what your agents run on', panel),
       step(2, 'Choose where your files live', folder),

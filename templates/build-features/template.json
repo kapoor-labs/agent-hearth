@@ -83,7 +83,7 @@
             "type": "agent",
             "ref": "feature-lead",
             "timeoutMinutes": 45,
-            "prompt": "Review the work against every requirement and every item in the plan's checklist. Read the changes and the test report, and run the most important checks yourself. Approve only if every requirement is met and every item passes. Otherwise write the next instructions for the developer and the tester."
+            "prompt": "Review the work against every requirement and every item in the plan's checklist. Read the changes and the test report, and run the project's checks yourself. Give your own evidence for every item. Approve only if every requirement is met and every item passes. Otherwise write the next instructions for the developer and the tester."
           }
         ]
       },
@@ -92,7 +92,7 @@
         "type": "agent",
         "ref": "feature-lead",
         "timeoutMinutes": 20,
-        "prompt": "Write a short summary for the user: for each requirement whether it is met and how that was checked, how to try it, the assumptions that were made, and what is left or uncertain. Don't change any files."
+        "prompt": "Write a short summary for the user: for each requirement whether it is met and how that was checked, how to try it, the assumptions that were made, and what is left or uncertain. Put anything that nobody could check under the heading \"Please check yourself\". Don't change any files."
       }
     ],
     "schedule": {

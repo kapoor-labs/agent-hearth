@@ -83,7 +83,7 @@
             "type": "agent",
             "ref": "lead",
             "timeoutMinutes": 45,
-            "prompt": "Review the work against every item in the plan's checklist. Read the changes and the test report, and run the most important checks yourself. Approve only if every item passes. Otherwise write the next instructions for the developer and the tester."
+            "prompt": "Review the work against every item in the plan's checklist. Read the changes and the test report, and run the project's checks yourself. Give your own evidence for every item. Approve only if every item passes. Otherwise write the next instructions for the developer and the tester."
           }
         ]
       },
@@ -92,7 +92,7 @@
         "type": "agent",
         "ref": "lead",
         "timeoutMinutes": 20,
-        "prompt": "Write a short summary for the owner of this project: what was built and why it helps, how it was checked, what is left or uncertain, and what you would do next. Don't change any files."
+        "prompt": "Write a short summary for the owner of this project: what was built and why it helps, how it was checked, what is left or uncertain, and what you would do next. Put anything that nobody could check under the heading \"Please check yourself\". Don't change any files."
       }
     ],
     "schedule": {

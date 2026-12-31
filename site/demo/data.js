@@ -84,11 +84,11 @@ export const automations = [
     step('agent', "lead", "Find improvements and plan", { prompt: "Study this project and list the improvements or features that would help its users most. Choose up to 3 to build now, skipping anything earlier runs already did. Then write the plan for the developer. Don't change any files.", timeoutMinutes: 45 }),
     { type: 'repeat', name: '', max: 15, steps: [
       step('agent', "developer", "Build", { prompt: "Round 1: carry out the plan. Later rounds: fix what the last review and the tests found, and finish any part of the plan that is still open. Then report.", timeoutMinutes: 90 }),
-      step('agent', "tester", "Test", { prompt: "Test the work against every item in the plan's checklist. Run the project's checks, try each change as a user would, and add the tests that are missing. Then report.", timeoutMinutes: 60, role: 'test' }),
+      step('agent', "tester", "Test", { prompt: "Test the work against every item in the plan's checklist. Run the project's checks, try each change as a user would, and add the tests that are missing. Then report.", timeoutMinutes: 60, role: 'test', harness: 'claude' }),
       step('agent', "lead", "Review", { prompt: "Review the work against every item in the plan's checklist. Read the changes and the test report, and run the most important checks yourself. Approve only if every item passes. Otherwise write the next instructions for the developer and the tester.", timeoutMinutes: 45 }),
     ] },
     step('agent', "lead", "Write the summary", { prompt: "Write a short summary for the owner of this project: what was built and why it helps, how it was checked, what is left or uncertain, and what you would do next. Don't change any files.", timeoutMinutes: 20 }),
-  ], { folder: PROJECT, separateCopy: true, projectSetup: true, setupCommand: 'npm ci', scheduleOn: false, timeoutMinutes: 1440, limits: { credits: 300, dollars: 0 } }),
+  ], { folder: PROJECT, separateCopy: true, pullRequest: true, projectSetup: true, setupCommand: 'npm ci', scheduleOn: false, timeoutMinutes: 1440, limits: { credits: 300, dollars: 0 } }),
   automation('build-features', 'Build features', "Builds what you ask for in the project you choose, and tests and reviews it until every requirement is met.", { type: 'manual' }, [
     step('agent', "feature-lead", "Plan the features", { prompt: "The user has said what to build in this project. Study the requirements and the project, then write the plan for the developer and the tester. If the requirements can't be planned safely, write your questions instead and stop. Don't change any files.", timeoutMinutes: 45 }),
     { type: 'repeat', name: '', max: 15, steps: [
@@ -97,7 +97,7 @@ export const automations = [
       step('agent', "feature-lead", "Review", { prompt: "Review the work against every requirement and every item in the plan's checklist. Read the changes and the test report, and run the most important checks yourself. Approve only if every requirement is met and every item passes. Otherwise write the next instructions for the developer and the tester.", timeoutMinutes: 45 }),
     ] },
     step('agent', "feature-lead", "Write the summary", { prompt: "Write a short summary for the user: for each requirement whether it is met and how that was checked, how to try it, the assumptions that were made, and what is left or uncertain. Don't change any files.", timeoutMinutes: 20 }),
-  ], { ask: { folder: true, requirements: true }, separateCopy: true, projectSetup: true, scheduleOn: false, timeoutMinutes: 1440 }),
+  ], { ask: { folder: true, requirements: true }, separateCopy: true, pullRequest: true, projectSetup: true, scheduleOn: false, timeoutMinutes: 1440 }),
 ];
 
 export const templateFrom = { 'folder-report': 'downloads-report', 'news-digest': 'news-digest', 'continuous-improvement': 'improve-tidepool', 'build-features': 'build-features' };
@@ -115,7 +115,7 @@ export const project = {
 };
 /** The folders the demo shows when you choose one. */
 export const folders = [settings.workspace, ...['agents', 'automations', 'scripts', 'skills'].map((name) => `${settings.workspace}/${name}`), `${HOME}/Documents`, `${HOME}/projects`, `${HOME}/projects/recipes`, PROJECT, `${PROJECT}/docs`, `${PROJECT}/src`, `${PROJECT}/test`];
-export const requirements = '1. Deleting a board can be undone. It works when the board comes back with its cards.\n2. Boards can be filtered by tag. It works when choosing a tag shows only its boards, and choosing none shows them all.';
+export const requirements = 'A board can be copied with its cards. It works when the copy has the same cards, and changing the copy leaves the first board as it was.';
 
 const NEWS = [
   [['Tidewater 3.0 can sync while offline', 'tidewater-3', 'The local database now queues changes and merges them when a connection returns. Existing apps need a one-line config change.'], ['Larkspur adds a query planner view', 'larkspur-planner', 'You can now see why a query is slow without leaving the editor.'], ['A post-mortem on a nine-hour outage at Fernway', 'fernway-outage', 'An expired certificate took down sign-in. The team now tests renewals every week.'], ['Small tools for reading large logs', 'log-tools', 'Four command line tools compared on a 20 GB file.'], ['Why we moved our queue back to Postgres', 'queue-postgres', 'One less service to run, at a size most teams never outgrow.'], ['Pinecrest editor gets multi-root folders', 'pinecrest', 'The most requested feature since launch.']],
@@ -167,12 +167,26 @@ export const behaviours = {
     : { seconds: 1.3, output: ['2 pages checked', 'No new calls'], outcome: 'nothing', summary: 'No new calls for speakers.', metrics: { calls: 0 }, stop: true }),
 };
 
-const ROUNDS = [
-  { changes: { files: 2, added: 5, removed: 1 }, checklist: { passed: 4, total: 5 }, verdict: 'changes', summary: 'Undo works, but the tag filter also hides boards that have no tags.',
-    diff: `diff --git a/src/boards.js b/src/boards.js
+/** What each run on Tidepool built. Every round has its changes, its test report and its review. */
+const STORIES = {
+  undoAndTags: {
+    before: 62,
+    planned: '## Improvements I considered\n\n1. **Undo for deleted boards.** Deleting is final today, and it is one click. Chosen.\n2. **Filter by tag.** Tags exist but can’t be used to find anything. Chosen.\n3. Faster start. Helpful, but not noticeable yet.',
+    plannedSummary: 'Two improvements planned: undo for deleted boards, and a tag filter.',
+    steps: ['`src/boards.js`: `deleteBoard` returns a function that puts the board back.', '`src/filter.js`: add `byTag(tag)`.'],
+    checks: ['Deleting a board offers Undo.', 'Undo brings back the board and its cards.', 'Choosing a tag shows only its boards.', 'Choosing no tag shows every board.', 'The older tests still pass.'],
+    built: '1. Undo: done, in `src/boards.js`.\n2. Tag filter: done, in `src/filter.js`.', builtSummary: 'Undo and the tag filter are in.',
+    fails: { at: 3, text: 'With no tag chosen, boards without tags disappear.', review: 'Undo works, but the tag filter also hides boards that have no tags.', next: 'Developer: in `src/filter.js`, let every board through when `tag` is empty.\n\nTester: check item 4 again, and items 1 to 3 in case they broke.' },
+    fixed: 'Choosing no tag now shows every board, in `src/filter.js`.',
+    done: '## What was built\n\n- You can undo deleting a board.\n- You can filter boards by tag.\n\n## How it was checked\n\nThe tester added two tests, and all 64 pass. In round 1 it found that boards without tags disappeared. That was fixed in round 2.\n\n## Next\n\nA faster start is the best next step.',
+    doneSummary: 'Added undo for deleted boards and a tag filter. Approved in round 2.',
+    file: 'src/filter.js', testFile: 'test/filter.test.js', newTests: 2,
+    rounds: [
+      { changes: { files: 2, added: 5, removed: 1 }, testChanges: { files: 2, added: 7, removed: 0 },
+        diff: `diff --git a/src/boards.js b/src/boards.js
 --- a/src/boards.js
 +++ b/src/boards.js
-@@ -31,3 +31,5 @@
+@@ -33,3 +33,5 @@
  export function deleteBoard(id) {
 -  boards.delete(id);
 +  const board = boards.get(id);
@@ -182,15 +196,15 @@ const ROUNDS = [
 diff --git a/src/filter.js b/src/filter.js
 --- a/src/filter.js
 +++ b/src/filter.js
-@@ -8,1 +8,3 @@
- export const byText = (text) => (board) => board.title.includes(text);
+@@ -8,2 +8,4 @@
+ export const byText = (text) => (board) =>
+   board.title.toLowerCase().includes(text.toLowerCase());
 +export const byTag = (tag) => (board) =>
 +  board.tags?.includes(tag);`,
-    test: { result: 'failed', passed: 4, total: 5, summary: 'With no tag chosen, boards without tags disappear.' }, testChanges: { files: 2, added: 7, removed: 0 },
-    testDiff: `diff --git a/test/boards.test.js b/test/boards.test.js
+        testDiff: `diff --git a/test/boards.test.js b/test/boards.test.js
 --- a/test/boards.test.js
 +++ b/test/boards.test.js
-@@ -40,0 +41,4 @@
+@@ -42,0 +43,4 @@
 +test('undo brings a deleted board back', () => {
 +  deleteBoard('a')();
 +  assert.ok(boards.has('a'));
@@ -198,49 +212,142 @@ diff --git a/src/filter.js b/src/filter.js
 diff --git a/test/filter.test.js b/test/filter.test.js
 --- a/test/filter.test.js
 +++ b/test/filter.test.js
-@@ -12,0 +13,3 @@
+@@ -16,0 +17,3 @@
 +test('no tag shows every board', () => {
 +  assert.equal([{ title: 'a' }].filter(byTag('')).length, 1);
 +});` },
-  { changes: { files: 1, added: 1, removed: 1 }, checklist: { passed: 5, total: 5 }, verdict: 'approved', summary: 'All 5 checks pass, and so do the 64 tests.', test: { result: 'passed', passed: 5, total: 5, summary: 'All five checks pass, and so do the 64 tests.' }, testChanges: { files: 0, added: 0, removed: 0 },
-    diff: `diff --git a/src/filter.js b/src/filter.js
+      { changes: { files: 1, added: 1, removed: 1 },
+        diff: `diff --git a/src/filter.js b/src/filter.js
 --- a/src/filter.js
 +++ b/src/filter.js
-@@ -9,2 +9,2 @@
+@@ -10,2 +10,2 @@
  export const byTag = (tag) => (board) =>
 -  board.tags?.includes(tag);
 +  !tag || Boolean(board.tags?.includes(tag));` },
-];
-const roundOf = (round = 1) => ROUNDS[Math.min(round, 2) - 1];
-const RESULTS = ['Deleting a board offers Undo.', 'Undo brings back the board and its cards.', 'Choosing a tag shows only its boards.', 'Choosing no tag shows every board.', 'The older tests still pass.'];
-const PLAN = '## Plan\n\n1. `src/boards.js`: `deleteBoard` returns a function that puts the board back.\n2. `src/filter.js`: add `byTag(tag)`.\n\n## Checklist\n\n' + RESULTS.map((text, at) => `${at + 1}. ${text}`).join('\n');
-const checks = (round) => RESULTS.map((text, at) => `${at + 1}. ${round === 1 && at === 3 ? '**Fail.** With no tag chosen, boards without tags disappear.' : `Pass. ${text}`}`).join('\n');
-
-const lead = (planned, done) => ({ n, round, reviews, first }) => {
-  if (reviews) {
-    const { verdict, summary, checklist } = roundOf(round);
-    const text = `${summary}\n\n${checks(round)}\n\n${round === 1 ? '## Do next\n\nDeveloper: in `src/filter.js`, let every board through when `tag` is empty.\n\nTester: check item 4 again, and items 1 to 3 in case they broke.' : 'I read both changes and ran `npm test` myself. It agrees with the test report.'}`;
-    return { seconds: 4, past: 95, usage: { credits: 14.2 }, events: [[0.15, 'tool', 'Read', 'src/filter.js'], [0.35, 'tool', 'Shell', 'npm test'], [0.6, 'tool_result', 'Shell', round === 1 ? '63 passed, 1 failed' : '64 passed'], [0.93, 'message', '', text]], result: text, summary, verdict, checklist };
-  }
-  const { text, summary } = first ? planned(n) : done;
-  return { seconds: first ? 5 : 3, past: first ? 160 : 40, usage: { credits: first ? 31.5 : 8.1 }, events: [[0.15, 'tool', 'Read', 'AGENTS.md'], [0.4, 'tool', 'Shell', 'git log --oneline -20'], [0.9, 'message', '', text]], result: text, outcome: 'results', summary };
-};
-Object.assign(behaviours, {
-  'agent/lead': lead(
-    () => ({ text: `## Improvements I considered\n\n1. **Undo for deleted boards.** Deleting is final today, and it is one click. Chosen.\n2. **Filter by tag.** Tags exist but can’t be used to find anything. Chosen.\n3. Faster start. Helpful, but not noticeable yet.\n\n${PLAN}`, summary: 'Two improvements planned: undo for deleted boards, and a tag filter.' }),
-    { text: '## What was built\n\n- You can undo deleting a board.\n- You can filter boards by tag.\n\n## How it was checked\n\nThe tester added two tests, and all 64 pass. In round 1 it found that boards without tags disappeared. That was fixed in round 2.\n\n## Next\n\nA faster start is the best next step.', summary: 'Added undo for deleted boards and a tag filter. Approved in round 2.' }),
-  'agent/feature-lead': lead(
-    (n) => ({ text: `${n === -1 ? 'This is the online demo, so the plan is the same whatever you asked for.\n\n' : ''}## Requirements\n\n1. Deleting a board can be undone. Items 1 and 2 prove it.\n2. Boards can be filtered by tag. Items 3 and 4 prove it.\n\nI assumed that only one tag can be chosen at a time.\n\n${PLAN}`, summary: 'Two requirements planned, with five checks.' }),
-    { text: '## Your requirements\n\n1. **Undo for deleted boards: met.** A new test deletes a board and brings it back.\n2. **Filter by tag: met.** A new test covers choosing no tag, which was wrong in round 1.\n\n## Try it\n\nRun `npm start`, delete a board and choose **Undo**.\n\n## I assumed\n\nOnly one tag can be chosen at a time.', summary: 'Both requirements are met. Approved in round 2.' }),
-  'agent/developer': ({ round = 1 }) => {
-    const { diff, changes } = roundOf(round);
-    const text = round === 1 ? '1. Undo: done, in `src/boards.js`.\n2. Tag filter: done, in `src/filter.js`.\n\nThe project still builds and starts. Tests are left to the tester.\n\nProblems: none.' : 'Choosing no tag now shows every board, in `src/filter.js`.\n\nThe project still builds and starts.\n\nProblems: none.';
-    return { seconds: 5, past: 320, usage: { credits: 0 }, events: [[0.12, 'tool', 'Read', 'src/filter.js'], [0.4, 'tool', 'Edit', 'src/filter.js'], [0.65, 'tool', 'Shell', 'npm run build'], [0.93, 'message', '', text]], result: text, summary: round === 1 ? 'Undo and the tag filter are in.' : 'Fixed what the review and the tests found.', diff, changes };
+    ],
   },
-  'agent/tester': ({ round = 1 }) => {
-    const { test, testDiff, testChanges } = roundOf(round);
-    const text = `${checks(round)}\n\n${round === 1 ? 'I added a test for each change. `npm test`: 63 passed, 1 failed.' : 'I ran everything again and tried the filter by hand. `npm test`: 64 passed.'}`;
-    return { seconds: 5, past: 210, usage: { credits: 0 }, events: [[0.12, 'tool', 'Shell', 'npm test'], ...(round === 1 ? [[0.35, 'tool', 'Edit', 'test/filter.test.js']] : []), [0.55, 'tool', 'Shell', 'npm test'], [0.75, 'tool_result', 'Shell', round === 1 ? '63 passed, 1 failed' : '64 passed'], [0.93, 'message', '', text]], result: text, summary: test.summary, test, testDiff, testChanges };
+  search: {
+    before: 60,
+    planned: '## Improvements I considered\n\n1. **Search that ignores capitals.** Searching for “garden” doesn’t find “Garden”. Chosen.\n2. Undo for deleted boards. Worth doing next.\n3. Filter by tag. Worth doing next.\n\nI chose one, because it is the problem people meet first.',
+    plannedSummary: 'One improvement planned: search that ignores capitals.',
+    steps: ['`src/filter.js`: compare the title and the search text in lower case.'],
+    checks: ['Searching for “garden” finds “Garden”.', 'An empty search shows every board.', 'The older tests still pass.'],
+    built: '1. Search: done, in `src/filter.js`.', builtSummary: 'Search now ignores capitals.',
+    done: '## What was built\n\nSearching for a board no longer depends on capitals.\n\n## How it was checked\n\nThe tester added one test, and all 61 pass. The lead approved it in the first round.\n\n## Next\n\nUndo for deleted boards, and a tag filter.',
+    doneSummary: 'Search now ignores capitals. Approved in round 1.',
+    file: 'src/filter.js', testFile: 'test/filter.test.js', newTests: 1,
+    rounds: [
+      { changes: { files: 1, added: 2, removed: 1 }, testChanges: { files: 1, added: 4, removed: 0 },
+        diff: `diff --git a/src/filter.js b/src/filter.js
+--- a/src/filter.js
++++ b/src/filter.js
+@@ -8,1 +8,2 @@
+-export const byText = (text) => (board) => board.title.includes(text);
++export const byText = (text) => (board) =>
++  board.title.toLowerCase().includes(text.toLowerCase());`,
+        testDiff: `diff --git a/test/filter.test.js b/test/filter.test.js
+--- a/test/filter.test.js
++++ b/test/filter.test.js
+@@ -12,0 +13,4 @@
++test('search ignores capitals', () => {
++  assert.ok(byText('garden')({ title: 'Garden' }));
++  assert.ok(byText('GARDEN')({ title: 'Garden' }));
++});` },
+    ],
+  },
+  copyBoard: {
+    before: 61,
+    planned: '## Requirements\n\n1. A board can be copied with its cards. Items 1 and 2 prove it.\n\nI assumed that the copy gets the same title with “(copy)” after it.',
+    plannedSummary: 'One requirement planned, with three checks.',
+    steps: ['`src/boards.js`: add `copyBoard(id)`, which adds a board with the same tags and cards.'],
+    checks: ['The copy has the same tags and cards.', 'Changing the copy leaves the first board as it was.', 'The older tests still pass.'],
+    built: '1. Copying a board: done, in `src/boards.js`.', builtSummary: 'Boards can be copied.',
+    fails: { at: 1, text: 'Ticking a card in the copy also ticks it in the first board.', review: 'Copying works, but the copy shares its cards with the first board.', next: 'Developer: in `src/boards.js`, give the copy its own cards.\n\nTester: check item 2 again, and item 1 in case it broke.' },
+    fixed: 'The copy now has its own cards, in `src/boards.js`.',
+    done: '## Your requirement\n\n**A board can be copied with its cards: met.** A new test changes the copy and checks the first board. That was wrong in round 1, and fixed in round 2.\n\n## Try it\n\nRun `npm start` and copy a board. Then tick a card in the copy.\n\n## I assumed\n\nThe copy gets the same title with “(copy)” after it.',
+    doneSummary: 'Boards can be copied with their cards. Approved in round 2.',
+    file: 'src/boards.js', testFile: 'test/boards.test.js', newTests: 1,
+    rounds: [
+      { changes: { files: 1, added: 5, removed: 0 }, testChanges: { files: 1, added: 6, removed: 0 },
+        diff: `diff --git a/src/boards.js b/src/boards.js
+--- a/src/boards.js
++++ b/src/boards.js
+@@ -24,3 +24,8 @@
+   boards.set(board.id, board);
+   return board;
+ }
++
++export function copyBoard(id) {
++  const { title, tags, cards } = boards.get(id);
++  return Object.assign(addBoard(\`\${title} (copy)\`, tags), { cards });
++}`,
+        testDiff: `diff --git a/test/boards.test.js b/test/boards.test.js
+--- a/test/boards.test.js
++++ b/test/boards.test.js
+@@ -36,0 +37,6 @@
++test('changing a copy leaves the first board alone', () => {
++  const first = addBoard('Garden');
++  addCard(first.id, 'Buy seeds');
++  toggleCard(copyBoard(first.id).id, 0);
++  assert.equal(first.cards[0].done, false);
++});` },
+      { changes: { files: 1, added: 1, removed: 1 },
+        diff: `diff --git a/src/boards.js b/src/boards.js
+--- a/src/boards.js
++++ b/src/boards.js
+@@ -28,4 +28,4 @@
+ export function copyBoard(id) {
+-  const { title, tags, cards } = boards.get(id);
++  const { title, tags, cards } = structuredClone(boards.get(id));
+   return Object.assign(addBoard(\`\${title} (copy)\`, tags), { cards });
+ }` },
+    ],
+  },
+};
+const storyOf = ({ automation, n }) => STORIES[automation.ask?.requirements ? 'copyBoard' : n === 1 ? 'search' : 'undoAndTags'];
+const NO_CHANGES = { files: 0, added: 0, removed: 0 };
+
+/** What a round of a story comes to: whether its checks pass, and the numbers everyone reports. */
+function roundOf(story, round = 1) {
+  const failing = round < story.rounds.length ? story.fails : null;
+  const total = story.checks.length;
+  const tests = story.before + story.newTests;
+  return {
+    ...story.rounds[Math.min(round, story.rounds.length) - 1], failing, tests: failing ? `${tests - 1} passed, 1 failed` : `${tests} passed`, checklist: { passed: failing ? total - 1 : total, total },
+    summary: failing ? failing.review : `All ${total} checks pass, and so do the ${tests} tests.`,
+    report: story.checks.map((text, at) => `${at + 1}. ${failing?.at === at ? `**Fail.** ${failing.text}` : `Pass. ${text}`}`).join('\n'),
+  };
+}
+const numbered = (items) => items.map((text, at) => `${at + 1}. ${text}`).join('\n');
+
+function lead(context) {
+  const story = storyOf(context);
+  if (context.reviews) {
+    const { failing, summary, report, tests, checklist } = roundOf(story, context.round);
+    const text = `${summary}\n\n${report}\n\n${failing ? `## Do next\n\n${failing.next}` : 'I read the changes and ran `npm test` myself. It agrees with the test report.'}`;
+    return { seconds: 3, past: 95, usage: { credits: 14.2 }, events: [[0.15, 'tool', 'Read', story.file], [0.35, 'tool', 'Shell', 'npm test'], [0.6, 'tool_result', 'Shell', tests], [0.93, 'message', '', text]], result: text, summary, verdict: failing ? 'changes' : 'approved', checklist };
+  }
+  const { first, n } = context;
+  const text = first ? `${n === -1 ? 'This is the online demo, so every run you start here gets the same plan.\n\n' : ''}${story.planned}\n\n## Plan\n\n${numbered(story.steps)}\n\n## Checklist\n\n${numbered(story.checks)}` : story.done;
+  return { seconds: first ? 4 : 2.5, past: first ? 160 : 40, usage: { credits: first ? 31.5 : 8.1 }, events: [[0.15, 'tool', 'Read', 'AGENTS.md'], [0.4, 'tool', 'Shell', 'git log --oneline -20'], [0.9, 'message', '', text]], result: text, outcome: 'results', summary: first ? story.plannedSummary : story.doneSummary };
+}
+Object.assign(behaviours, {
+  'agent/lead': lead,
+  'agent/feature-lead': lead,
+  'agent/developer': (context) => {
+    const story = storyOf(context);
+    const { round = 1 } = context;
+    const { diff, changes } = roundOf(story, round);
+    const text = `${round === 1 ? story.built : story.fixed}\n\nThe project still builds and starts.${round === 1 ? ' Tests are left to the tester.' : ''}\n\nProblems: none.`;
+    return { seconds: 3.5, past: 320, usage: { credits: 0 }, events: [[0.12, 'tool', 'Read', story.file], [0.4, 'tool', 'Edit', story.file], [0.65, 'tool', 'Shell', 'npm run build'], [0.93, 'message', '', text]], result: text, summary: round === 1 ? story.builtSummary : 'Fixed what the review and the tests found.', diff, changes };
+  },
+  'agent/tester': (context) => {
+    const story = storyOf(context);
+    const { round = 1, harness } = context;
+    const { failing, report, tests, checklist, testDiff, testChanges = NO_CHANGES, summary } = roundOf(story, round);
+    const text = `${report}\n\n${round === 1 ? 'I added a test for each change.' : 'I ran everything again and tried it by hand.'} \`npm test\`: ${tests}.`;
+    const found = failing?.text ?? summary;
+    return { seconds: 3.5, past: 210, usage: harness === 'claude' ? { dollars: 0.11 } : { credits: 0 }, events: [[0.12, 'tool', 'Shell', 'npm test'], ...(round === 1 ? [[0.35, 'tool', 'Edit', story.testFile]] : []), [0.55, 'tool', 'Shell', 'npm test'], [0.75, 'tool_result', 'Shell', tests], [0.93, 'message', '', text]], result: text, summary: found, test: { result: failing ? 'failed' : 'passed', ...checklist, summary: found }, testDiff, testChanges };
   },
 });
 

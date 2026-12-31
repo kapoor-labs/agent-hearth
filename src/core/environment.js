@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isWindows } from './paths.js';
+import { isInside, isWindows } from './paths.js';
 import { loadSettings, saveSettings } from './settings.js';
 
 // Scheduled and manual runs must behave the same, so steps never inherit the caller's whole
@@ -12,7 +12,7 @@ const BASICS = [
   'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
 ];
 const CAPTURED = [
-  'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'COPILOT_HOME', 'CLAUDE_CONFIG_DIR',
+  'PATH', 'GIT_EXEC_PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'COPILOT_HOME', 'CLAUDE_CONFIG_DIR',
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
 ];
 
@@ -34,6 +34,9 @@ export function stepEnvironment(settings = loadSettings()) {
     const value = settings.env?.[name] ?? lookup(process.env, name);
     if (value) env[name] = value;
   }
+  // A Git bundled with another app can't reach GitHub without this, and any other Git would be broken by it.
+  const bundled = env.GIT_EXEC_PATH && findExecutable('git', env);
+  if (env.GIT_EXEC_PATH && !(bundled && fs.existsSync(env.GIT_EXEC_PATH) && isInside(path.dirname(path.dirname(bundled)), env.GIT_EXEC_PATH))) delete env.GIT_EXEC_PATH;
   env.LANG ??= isWindows ? undefined : 'en_US.UTF-8';
   if (env.LANG === undefined) delete env.LANG;
   return env;

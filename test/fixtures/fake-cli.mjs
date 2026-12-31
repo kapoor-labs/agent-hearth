@@ -33,7 +33,7 @@ else if (prompt.includes('do:hang')) {
   fs.writeFileSync(path.join(process.cwd(), 'grandchild.pid'), String(child.pid));
   setInterval(() => {}, 1000);
 } else if (verdict === 'none') say('Looks fine to me.');
-else if (verdict) say(`# Review ${round}\n\nMissing the tests.\n\n\`\`\`outcome\n${JSON.stringify({ verdict: verdict === 'approved' ? 'approved' : 'changes needed', summary: `Review ${round}.`, checklist: { passed: verdict === 'approved' ? 2 : 1, total: 2 } })}\n\`\`\``);
+else if (verdict) say(`# Review ${round}\n\nMissing the tests.\n\n\`\`\`outcome\n${JSON.stringify({ verdict: ['approved', 'uncounted', 'unchecked'].includes(verdict) ? 'approved' : 'changes needed', summary: `Review ${round}.`, checklist: verdict === 'uncounted' ? undefined : { passed: verdict === 'approved' ? 2 : 1, total: 2 } })}\n\`\`\``);
 else if (tests === 'broken') { console.error('The tester broke'); process.exit(1); }
 else if (tests) say(`# Test ${round}\n\nThe button does nothing.${tests === 'none' ? '' : `\n\n\`\`\`outcome\n${JSON.stringify({ test: tests, summary: `Test ${round}.`, checklist: { passed: tests === 'passed' ? 3 : 2, total: 3 } })}\n\`\`\``}`);
 else if (plan('work') === 'fail') { console.error('It broke'); process.exit(1); }

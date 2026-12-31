@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1000px; padding: 1.5rem; background: #eef4f3; color: #17302e; font: 1rem/1.5 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: end; margin-bottom: 1.5rem; }
+h1, h2 { margin: 0; line-height: 1.2; }
+h2 { font-size: 1.2rem; }
+ul { list-style: none; margin: 0; padding: 0; }
+input, button { font: inherit; padding: .5rem .75rem; border: 1px solid #58807b; border-radius: 6px; min-height: 44px; }
+input[type=checkbox] { min-height: 0; width: 1.1rem; height: 1.1rem; vertical-align: -.15rem; }
+button { background: #17635b; border-color: #17635b; color: #fff; cursor: pointer; }
+button.delete { background: none; color: #8c2f21; border-color: #8c2f21; }
+#boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+.board, #new-board { background: #fff; border-radius: 10px; padding: 1rem; display: grid; gap: .75rem; align-content: start; }
+.board form { display: flex; gap: .5rem; }
+.board form input { min-width: 0; flex: 1; }
+.tags { margin: 0; color: #46655f; font-size: .9rem; }
+#new-board { max-width: 28rem; }
+#new-board label, header label { display: grid; gap: .25rem; }

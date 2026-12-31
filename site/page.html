@@ -6,16 +6,24 @@
   <meta name="theme-color" content="#f4eee3">
   <title>{{title}} | Hearth</title>
   <meta name="description" content="{{description}}">
-  <link rel="icon" href="../icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../site.css">
+  <link rel="canonical" href="{{address}}">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  <meta property="og:url" content="{{address}}">
+  <meta property="og:image" content="https://kapoor-labs.github.io/agent-hearth/media/social.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="{{base}}/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{base}}/site.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="top">
-    <a class="brand" href="../"><img src="../icon.svg" alt="" width="26" height="26">Hearth</a>
-    <nav aria-label="Main"><a href="../demo/">Demo</a><a href="../tutorial/" aria-current="page">Tutorial</a><a href="https://github.com/kapoor-labs/agent-hearth">GitHub</a></nav>
+    <a class="brand" href="{{base}}/"><img src="{{base}}/icon.svg" alt="" width="26" height="26">Hearth</a>
+    <nav aria-label="Main"><a href="{{base}}/demo/">Demo</a><a href="{{base}}/tutorial/" aria-current="page">Tutorials</a><a href="https://github.com/kapoor-labs/agent-hearth">GitHub</a></nav>
   </header>
   <main id="main" class="article">
+{{back}}
 {{content}}
   </main>
   <footer><p>Hearth is open source under the MIT licence.</p><p><a href="https://github.com/kapoor-labs/agent-hearth/issues">Report a problem</a></p></footer>

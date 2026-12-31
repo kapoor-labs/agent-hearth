@@ -7,13 +7,13 @@ A local web app that creates, schedules and monitors agent automations, running 
 - `npm start`: open the app. Set `HEARTH_HOME` to a temporary folder to keep your real data and library out of it.
 - `npm test`: about 20 seconds, with stand-in CLIs.
 - `npm run test:live`: uses this computer's real scheduler and secret store, then removes what it made. Run it after changing `src/scheduler` or `src/connections/secrets.js`.
-- `node scripts/build-site.mjs --serve`: build the website and demo, and show them on this computer.
+- `node scripts/build-site.mjs --serve`: build the website and demo, and show them on this computer. `PORT` changes the port
 - `node scripts/record-demo.mjs`: retake the film and pictures in `docs/media`, except the tutorial's. Needs the site served, Chrome and ffmpeg.
 
 ## Layout
 
 - `src/core`: definitions, settings, SQLite, schedules, paths
-- `src/runner`: one process per run; steps, locks, cancel, skip, recovery, redaction, email. `loop.js` holds the rules for repeats, `worktree.js` makes the separate copy of a project, and `project.js` finds the project's own instructions, skills, agents, tool servers and hooks, and `resume.js` continues a failed run from the step that failed
+- `src/runner`: one process per run; steps, locks, cancel, skip, recovery, redaction, email. `loop.js` holds the rules for repeats, `worktree.js` makes the separate copy of a project, `pull.js` pushes its branch and opens the pull request, `resume.js` continues a failed run from the step that failed, and `project.js` finds the project's own instructions, skills, agents, tool servers and hooks
 - `src/harness`: one adapter per CLI. Nothing else may know which CLI is in use. `local.js` finds models that run on this computer
 - `src/scheduler`: launchd and Task Scheduler
 - `src/connections`: email, MCP, API keys, and where secrets are kept
@@ -21,7 +21,9 @@ A local web app that creates, schedules and monitors agent automations, running 
 - `ui`: plain ES modules and CSS, no build step
 - `templates`: starter automations. `shared` holds agents that several of them use
 - `site`: landing page, and the demo, which is the real `ui` with `site/demo/server.js` answering in place of the server. A new API route needs an answer there too
-- `docs/tutorial.md`: also published on the website
+- `docs/tutorials/`: also published on the website. Print only results from real runs
+- `docs/*.md`: reference pages the README links to
+- `examples/tidepool/`: the sample project the tutorials use
 
 Definitions are files. SQLite holds only run history, so it can grow and be searched without touching what the user wrote.
 

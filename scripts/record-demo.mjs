@@ -25,8 +25,6 @@ const waiting = new Map();
 let lastId = 0;
 socket.addEventListener('message', ({ data }) => {
   const message = JSON.parse(data);
-  // Leaving the unsaved form asks a question, which is right in the app but not wanted in the film.
-  if (message.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
   if (!message.id) return;
   const { resolve, reject } = waiting.get(message.id);
   waiting.delete(message.id);
@@ -48,7 +46,7 @@ const stage = `(() => {
 })()`;
 const hideBar = `(() => { const style = document.createElement('style'); style.textContent = '.demo-bar{display:none!important}.side,.sidebar{height:100vh!important}'; document.head.append(style); })()`;
 const openInFrame = async (address) => {
-  await run(`new Promise((resolve) => { app.onload = resolve; app.src = '${site}${address}'; })`);
+  await run(`new Promise((resolve) => { app.onload = resolve; app.src = '${site}/?to=${address}'; })`);
   await app(hideBar);
   await sleep(900);
 };
@@ -69,14 +67,7 @@ const click = async (expression) => {
   await sleep(120);
   await run(`pointer.classList.remove('down')`);
 };
-const choose = async (key) => {
-  const field = `document.querySelector('[data-key=${key}]')`;
-  await point(field);
-  await app(`(() => { const node = ${field}; node.value = node.options[1].value; node.dispatchEvent(new Event('input', { bubbles: true })); node.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-};
-const type = async (text) => { for (const letter of text) { await send('Input.insertText', { text: letter }); await sleep(40); } };
 const caption = (text) => run(`caption.textContent = ${JSON.stringify(text)}`);
-const bring = async (expression) => { await app(`${expression}.scrollIntoView({ block: 'center', behavior: 'smooth' })`); await sleep(550); };
 const picture = async (file, clip) => {
   const { data } = await send('Page.captureScreenshot', { format: 'png', ...(clip && { clip }) });
   fs.writeFileSync(path.join(media, file), Buffer.from(data, 'base64'));
@@ -87,10 +78,30 @@ try {
   await send('Page.enable');
   const size = (tall) => send('Emulation.setDeviceMetricsOverride', { width, height: tall, deviceScaleFactor: 1, mobile: false });
   await size(height);
-  for (const [address, file] of [['/', 'today.png'], ['/automations/speaker-calls', 'history.png']]) {
-    await send('Page.navigate', { url: `${site}${address}` });
+  const testInRound1 = `[...document.querySelectorAll('.pick')].find((node) => node.textContent.trim().startsWith('Test'))`;
+  const toTop = (expression, gap) => `(() => { const node = ${expression}; window.scrollBy(0, node.getBoundingClientRect().top - ${gap}); })()`;
+  const pictures = [
+    ['/', 'today.png'],
+    ['/automations/speaker-calls', 'history.png'],
+    ['/runs/demo-loop', 'loop.png', async () => {
+      await run(`${find('main summary, main button', 'Round 1')}.click()`);
+      await sleep(300);
+      await run(`${testInRound1}.click()`);
+      await sleep(600);
+      await run(toTop(find('main h2', 'Test'), 32));
+    }],
+    ['/automations/improve-tidepool/edit', 'steps.png', async () => {
+      const step = `[...document.querySelectorAll('main h3')].find((node) => node.textContent.trim() === 'Test')`;
+      await run(`(() => { const card = [...document.querySelectorAll('main details')].filter((node) => node.compareDocumentPosition(${step}) & Node.DOCUMENT_POSITION_PRECEDING)[0]; card.open = true; })()`);
+      await run(toTop(step, -240));
+    }],
+  ];
+  for (const [address, file, prepare] of pictures) {
+    await send('Page.navigate', { url: `${site}/?to=${address}` });
     await sleep(1800);
     await run(hideBar);
+    await prepare?.();
+    await sleep(500);
     await picture(file);
   }
 
@@ -98,18 +109,17 @@ try {
   await send('Page.navigate', { url: site.replace('/demo', '/') });
   await sleep(1200);
   await run(`(() => {
-    document.head.innerHTML = '<style>@font-face{font-family:Newsreader;src:url(/agent-hearth/fonts/Newsreader.woff2);font-weight:200 800}@font-face{font-family:Inter;src:url(/agent-hearth/fonts/Inter.woff2);font-weight:100 900}body{margin:0;width:1280px;height:640px;overflow:hidden;background:#f4eee3;color:#2b2723;position:relative}.words{position:absolute;left:64px;top:64px;width:500px}.brand{display:flex;gap:14px;align-items:center;font:500 38px/1 Newsreader,serif}h1{font:500 82px/1.020 Newsreader,serif;letter-spacing:-.02em;margin:84px 0 28px}mark{background:linear-gradient(transparent 12%,#f1cf6b 12%,#f1cf6b 88%,transparent 88%);color:inherit;padding:0 .06em;margin:0 -.06em}p{font:400 27px/1.450 Inter,sans-serif;color:#5a5047;margin:0}.shot{position:absolute;left:620px;top:84px;width:960px;border:1px solid #cbbda5;border-radius:10px}</style>';
-    document.body.innerHTML = '<div class="words"><div class="brand"><img src="/agent-hearth/icon.svg" width="44" height="44" alt="">Hearth</div><h1>Give your agents a <mark>routine</mark></h1><p>Schedule and watch agent automations on your own Mac or Windows PC.</p></div><img class="shot" alt="" src="data:image/png;base64,${fs.readFileSync(path.join(media, 'today.png'), 'base64')}">';
+    document.head.innerHTML = '<style>@font-face{font-family:Newsreader;src:url(/agent-hearth/fonts/Newsreader.woff2);font-weight:200 800}@font-face{font-family:Inter;src:url(/agent-hearth/fonts/Inter.woff2);font-weight:100 900}body{margin:0;width:1280px;height:640px;overflow:hidden;background:#f4eee3;color:#2b2723;position:relative}.words{position:absolute;left:64px;top:64px;width:500px}.brand{display:flex;gap:14px;align-items:center;font:500 38px/1 Newsreader,serif}h1{font:500 76px/1.020 Newsreader,serif;letter-spacing:-.02em;margin:84px 0 28px}mark{background:linear-gradient(transparent 12%,#f1cf6b 12%,#f1cf6b 88%,transparent 88%);color:inherit;padding:0 .06em;margin:0 -.06em}p{font:400 27px/1.450 Inter,sans-serif;color:#5a5047;margin:0}.shot{position:absolute;left:620px;top:84px;width:960px;border:1px solid #cbbda5;border-radius:10px}</style>';
+    document.body.innerHTML = '<div class="words"><div class="brand"><img src="/agent-hearth/icon.svg" width="44" height="44" alt="">Hearth</div><h1>Put your coding agents to work.</h1><p>Know if it was <mark>worth it</mark>. Copilot CLI and Claude Code, in loops and on schedules, on your own computer.</p></div><img class="shot" alt="" src="data:image/png;base64,${fs.readFileSync(path.join(media, 'loop.png'), 'base64')}">';
   })()`);
   await sleep(800);
   await picture('social.png');
 
   await size(height + strip);
   await run(stage);
-  await openInFrame('/');
-  await caption('See what needs you today');
+  await openInFrame('/automations/improve-tidepool');
+  await caption('A lead, a developer and a tester');
   await sleep(300);
-  await picture('film.png');
 
   const frames = [];
   let filming = true;
@@ -124,55 +134,49 @@ try {
     }
   })();
   const nav = (text) => find('nav a', text);
+  const until = async (condition) => { for (let i = 0; i < 240; i++) { if (await app(`Boolean(${condition})`)) return; await sleep(125); } throw new Error(`Never happened: ${condition}`); };
+  const rounds = (text) => `document.querySelector('main').innerText.includes(${JSON.stringify(text)})`;
+  const scrollTo = (top) => app(`window.scrollTo({ top: ${top}, behavior: 'smooth' })`);
 
-  await sleep(2000);
-  await click(nav('Automations'));
-  await sleep(400);
-  await caption('Build an automation from scripts and agents');
-  await click(find('main a, main button', 'New automation'));
-  await sleep(500);
-  await click(`document.querySelector('main input')`);
-  await type('Morning reading');
-  await bring(find('button', 'Add script step'));
-  await click(find('button', 'Add script step'));
-  await sleep(300);
-  await choose('ref-0');
-  await sleep(500);
-  await bring(find('button', 'Add agent step'));
-  await click(find('button', 'Add agent step'));
-  await sleep(300);
-  await choose('ref-1');
-  await sleep(700);
-  await caption('Choose when it runs');
-  await bring(find('label', 'Daily'));
-  await click(find('label', 'Daily'));
   await sleep(1600);
-
-  await caption('Run one now, and watch it live');
-  await openInFrame('/automations/news-digest');
   await click(find('main button', 'Run now'));
-  for (let i = 0; i < 80 && !(await app(`Boolean(${find('main button', 'Run again')})`)); i++) await sleep(250);
-  await caption('Read what it found');
-  await click(find('main button, main a, main [role=tab]', 'Write the digest'));
-  await sleep(3000);
-  await caption('See if an automation is worth keeping');
+  await point('document.querySelector("main h1")');
+  await until(rounds('Round 1 of 15'));
+  await caption('The developer builds, then the tester checks');
+  await scrollTo(230);
+  await until(rounds('tests failed'));
+  await caption('The tester found a bug');
+  await until(rounds('Changes needed'));
+  await caption('So the lead sends it back');
+  await sleep(500);
+  const caught = frames.length - 1;
+  await scrollTo(420);
+  await until(rounds('Approved'));
+  await caption('Round 2 passes');
+  await until(find('main button', 'Run again'));
+  await sleep(900);
+  await scrollTo(0);
+  await caption('You get a pull request. Nothing is merged');
+  await sleep(700);
+  await point(find('main a', 'Open the pull request'));
+  await sleep(2600);
+  const loopEnds = frames.length;
+  await caption('See if an automation is worth running');
   await click(nav('Automations'));
   await sleep(500);
   await click(find('main a', 'Speaker calls'));
-  await sleep(3200);
+  await sleep(4200);
   filming = false;
   await camera;
 
-  const lines = frames.flatMap(({ file, at }, index) => {
-    const next = frames[index + 1];
-    const length = !next ? 0.1 : (next.at - at) / 1000;
-    return [`file '${file}'`, `duration ${length.toFixed(3)}`];
-  });
-  lines.push(`file '${frames.at(-1).file}'`);
-  fs.writeFileSync(path.join(temp, 'frames.txt'), lines.join('\n'));
-  const input = ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(temp, 'frames.txt')];
-  execFileSync('ffmpeg', [...input, '-vf', 'fps=20,format=yuv420p', '-c:v', 'libx264', '-crf', '20', '-preset', 'slow', '-movflags', '+faststart', path.join(media, 'hearth.mp4')]);
-  execFileSync('ffmpeg', [...input, '-vf', 'fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(media, 'hearth.gif')]);
+  const input = (list, name) => {
+    const lines = list.flatMap(({ file, at }, index) => [`file '${file}'`, `duration ${(((list[index + 1]?.at ?? at + 100) - at) / 1000).toFixed(3)}`]);
+    fs.writeFileSync(path.join(temp, name), [...lines, `file '${list.at(-1).file}'`].join('\n'));
+    return ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(temp, name)];
+  };
+  execFileSync('ffmpeg', [...input(frames, 'film.txt'), '-vf', 'fps=20,format=yuv420p', '-c:v', 'libx264', '-crf', '20', '-preset', 'slow', '-movflags', '+faststart', path.join(media, 'hearth.mp4')]);
+  execFileSync('ffmpeg', [...input(frames.slice(0, loopEnds), 'loop.txt'), '-vf', 'setpts=PTS/1.3,fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(media, 'hearth.gif')]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', frames[Math.min(caught, frames.length - 1)].file, path.join(media, 'film.png')]);
   for (const file of fs.readdirSync(media)) console.log(file, `${Math.round(fs.statSync(path.join(media, file)).size / 1024)} KB`);
 } finally {
   socket.close();

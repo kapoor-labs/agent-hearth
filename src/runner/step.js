@@ -76,12 +76,12 @@ For "outcome" use "results" if you produced something useful, "nothing" if there
 \`\`\`outcome
 {"test": "failed", "summary": "One plain sentence saying what works and what doesn't.", "checklist": {"passed": 0, "total": 0}}
 \`\`\`
-For "test" use "passed" only if every check passed and you ran each one yourself. Otherwise use "failed". "checklist" counts the checks.`,
+For "test" use "passed" only if every check passed and you ran each one yourself. Otherwise use "failed". "checklist" counts everything that had to be checked: something you could not check counts in "total" but not in "passed".`,
   verdict: `When you are done, write your review in Markdown. If something has to change, list each problem with the file, what is wrong and what would fix it, because the next round works from this text. Then finish with this block, filled in:
 \`\`\`outcome
 {"verdict": "changes needed", "summary": "One plain sentence saying why.", "checklist": {"passed": 0, "total": 0}}
 \`\`\`
-For "verdict" use "approved" only if everything asked for is done and you checked it yourself. Otherwise use "changes needed". A review without this block does not count as approval. "checklist" counts the things you checked.`,
+For "verdict" use "approved" only if everything asked for is done and you checked it yourself. Otherwise use "changes needed". A review without this block does not count as approval. "checklist" counts everything that had to be checked: something you could not check counts in "total" but not in "passed". An approval without these numbers does not count.`,
 };
 
 /** Text from another step, fenced so it can't be mistaken for the user's own instructions. */

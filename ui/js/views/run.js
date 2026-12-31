@@ -135,7 +135,8 @@ export async function runView(context, id) {
     if (copy.open) return h('p', { class: 'quiet small' }, 'Working on the branch ', h('code', null, copy.branch), '. Your own files stay as they are.');
     return h('div', { class: 'branch' },
       h('p', null, h('b', null, copy.changes ? changesText(copy.changes) : 'Changes'), ' on the branch ', h('code', null, copy.branch)),
-      h('p', { class: 'small quiet' }, 'Nothing was merged or pushed. The project is ', h('code', null, copy.repo)),
+      copy.pull && h('p', null, h('a', { href: copy.pull.url, target: '_blank', rel: 'noopener' }, `Open the ${copy.pull.draft ? 'draft ' : ''}pull request on GitHub`), ` (${copy.pull.url.split('/').slice(-4).join('/').replace('/pull/', ' #')})`),
+      h('p', { class: 'small quiet' }, copy.pull ? 'Nothing was merged. The project is ' : copy.pushed ? 'The branch was pushed, but no pull request was opened. Nothing was merged. The project is ' : 'Nothing was merged or pushed. The project is ', h('code', null, copy.repo)),
       h('div', { class: 'actions' }, button('Copy the command to see it in Git', { icon: 'copy', kind: 'text', onclick: async () => { await navigator.clipboard.writeText(branchCommand(copy)); toast('Copied. Paste it in a terminal in the project folder.'); } }),
         copy.hasDiff && h('a', { class: 'btn text', href: `/api/runs/${id}/changes?download=1`, download: true }, icon('download'), 'Download all changes')),
       copy.hasDiff && lazyText('Show all changes', `/runs/${id}/changes`, 'all-changes', { diff: true }));

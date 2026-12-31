@@ -1,0 +1,12 @@
+{
+  "name": "tidepool",
+  "version": "0.1.0",
+  "description": "A small board app to try Hearth on.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=24" }
+}

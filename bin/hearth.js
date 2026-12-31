@@ -59,7 +59,9 @@ async function main() {
   } else if (command === 'list') {
     const { listItems } = await import('../src/core/definitions.js');
     const { describeSchedule } = await import('../src/core/schedule.js');
-    for (const item of listItems('automations')) console.log(`${item.id}  ${item.broken ? 'needs fixing' : item.scheduleOn ? describeSchedule(item.schedule) : 'not scheduled'}`);
+    const items = listItems('automations');
+    if (!items.length) console.log('No automations yet. Run “hearth” to open the app and add one.');
+    for (const item of items) console.log(`${item.id}  ${item.broken ? 'needs fixing' : item.scheduleOn ? describeSchedule(item.schedule) : 'not scheduled'}`);
   } else if (command === 'cancel') {
     const { cancelRun } = await import('../src/runner/start.js');
     cancelRun(args[1]);

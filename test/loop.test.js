@@ -60,6 +60,7 @@ test('repeats until the reviewer approves, on a branch, without touching the pro
   assert.match(prompt(run, 3).prompt, /What the reviewer said about the last round[\s\S]*Missing the tests/);
   assert.match(prompt(run, 2).prompt, /\+Round 1/);
   assert.ok(prompt(run, 1).args.includes('shell(git push:*)'));
+  assert.ok(prompt(run, 1).prompt.includes(`This folder is deleted when the run ends, so if you tell the user how to try the work, have them switch to the branch ${run.copy.branch}`));
   assert.ok(run.copy.branch.startsWith('hearth/approve-the-work-'), run.copy.branch);
 
   assert.deepEqual([git(project, 'status', '--porcelain'), git(project, 'rev-parse', 'HEAD')], before);
@@ -89,6 +90,11 @@ test('stops at the most rounds allowed and asks for a review', async () => {
   assert.deepEqual([run.outcome, run.loops[0].ended, verdicts(run).length], ['review', 'max', 3]);
   assert.match(run.summary, /Not approved after 3 rounds/);
   assert.match(result(run), /Missing the tests/);
+});
+
+test('never approves without counted checks, or while a check is still open', async () => {
+  automation('uncounted', [lead('Plan it.'), loop('Build it. edit:yes', 'Check it. verdict:uncounted,unchecked,approved', 5)]);
+  assert.deepEqual(verdicts(await runAutomation('uncounted')), ['unclear', 'changes', 'approved']);
 });
 
 test('never takes a missing verdict for approval, and stops when nothing changes', async () => {

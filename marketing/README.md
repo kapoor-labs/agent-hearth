@@ -1,19 +1,32 @@
 # Launch kit
 
-Words and pictures for telling people about Hearth. Everything here is true of version 1.0.0. If you change a claim, check it against "What has been tested" in the main README first.
+Words and pictures for telling people about Hearth. Everything here is true of version 1.2.0. If you change a claim, check it against "What has been tested" in the main README first.
 
 ## Links
 
 - Website: https://kapoor-labs.github.io/agent-hearth/
-- Demo: https://kapoor-labs.github.io/agent-hearth/demo/
-- Tutorial: https://kapoor-labs.github.io/agent-hearth/tutorial/
+- The loop, in the demo: https://kapoor-labs.github.io/agent-hearth/demo/?to=/runs/demo-loop
+- Tutorials: https://kapoor-labs.github.io/agent-hearth/tutorial/
 - Code: https://github.com/kapoor-labs/agent-hearth
+- Work Hearth did on itself: https://github.com/kapoor-labs/agent-hearth/pull/1
 
-## Short descriptions
+## The message
 
-- **Tagline:** Give your agents a routine
-- **One line:** Schedule and watch agent automations on your own Mac or Windows PC, using Copilot CLI or Claude Code.
-- **One paragraph:** Hearth is a free, open source app that runs on your own computer. You build automations from agents, skills and scripts, put them on a schedule, and see what each run did. It uses the Copilot CLI or Claude Code you already have. It also tells you when an automation keeps working but never finds anything.
+Use the same words everywhere, in this order.
+
+- **Headline:** Put your coding agents to work. Know if it was worth it.
+- **One line:** Hearth runs Copilot CLI and Claude Code in loops and on schedules, on your own computer, and shows what each run got you.
+- **Three points:**
+  1. **It repeats until it passes.** A lead plans, a developer builds, a tester checks, and the lead approves the work or sends it back.
+  2. **You see if it was worth it.** Every run shows what it found and what it cost.
+  3. **Use the CLI you have.** Choose Copilot CLI or Claude Code for each step. Copilot CLI steps can also use a model on your own computer.
+
+Don't say:
+
+- "Any agent". It's Copilot CLI and Claude Code.
+- That the work always passes. A loop stops after 15 rounds at most, and says so if it wasn't approved.
+- That agents can't push or can't harm anything. They aren't allowed to push, and they work in a separate copy, but it isn't a locked box.
+- That Claude Code has been tested for real. So far that's only a stand-in.
 
 ## Pictures
 
@@ -24,7 +37,7 @@ All in [`docs/media`](../docs/media).
 | `hearth.gif` | README, Reddit, dev.to |
 | `hearth.mp4` | X, LinkedIn, Product Hunt |
 | `social.png` | Link previews (1280 × 640) |
-| `today.png`, `history.png` | Galleries (1200 × 750) |
+| `loop.png`, `history.png`, `steps.png` | Galleries, one for each of the three points (1200 × 750) |
 
 ## Posts
 
@@ -42,7 +55,8 @@ Before:
 
 - [ ] In the repository's **Settings**, under **Social preview**, upload `docs/media/social.png`
 - [ ] Run `npx agent-hearth` on a computer that has never had it
-- [ ] Try one automation with the real Claude Code, and update "What has been tested"
+- [ ] Follow "Improve a project" from start to finish, as a stranger would
+- [ ] Try one loop with the real Claude Code, and update "What has been tested"
 
 On the day:
 
@@ -54,3 +68,4 @@ After:
 
 - [ ] Answer every issue in the first week, even if only to say you've seen it
 - [ ] Publish the article a few days later, using the questions people asked
+- [ ] Ask people who ran a loop for a link to the pull request it made

@@ -16,12 +16,13 @@ function countChecks(checklist) {
   return passed !== null && total !== null && total > 0 && passed <= total ? { passed, total } : null;
 }
 
-/** Only a plain “approved” with every check passed counts as approval. */
+/** Only a plain “approved” with counted checks that all passed counts as approval. */
 function cleanVerdict({ verdict, checklist }) {
   if (typeof verdict !== 'string' || !verdict.trim()) return null;
   const checks = countChecks(checklist);
-  const approved = verdict.trim().toLowerCase() === 'approved' && !(checks && checks.passed < checks.total);
-  return { verdict: approved ? 'approved' : 'changes', ...(checks ? { checklist: checks } : {}) };
+  if (verdict.trim().toLowerCase() !== 'approved') return { verdict: 'changes', ...(checks ? { checklist: checks } : {}) };
+  if (!checks) return { verdict: 'unclear' };
+  return { verdict: checks.passed === checks.total ? 'approved' : 'changes', checklist: checks };
 }
 
 /** “Passed” needs at least one counted check, and all of them passed. */

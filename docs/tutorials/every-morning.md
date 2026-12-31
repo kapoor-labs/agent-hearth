@@ -1,10 +1,6 @@
-# Build your first automation
+# Run something every morning
 
 You'll build an automation that reads the top of Hacker News each morning and shows you only the stories that fit your interests. A script collects the stories, and an agent picks from them. If there's nothing new, the script ends the run before the agent costs you anything.
-
-It takes about 15 minutes. The steps are the same on a Mac and on Windows.
-
-## Before you start
 
 You need:
 
@@ -19,7 +15,7 @@ Run this in a terminal:
 npx agent-hearth
 ```
 
-Hearth opens in your browser. The first time, it shows a short welcome page. Under **Check what your agents run on**, press **Test** next to the one you use. When it says it's working, go down to **Something of your own** and choose **Start from scratch**.
+Hearth opens in your browser. Under **Check what your agents run on**, press **Test** next to the one you use. When it says it's working, go down to **Something of your own** and choose **Start from scratch**.
 
 You're now on the page for a new automation. Leave it for a moment. You'll write the two parts first.
 
@@ -75,7 +71,7 @@ Under **Inputs**, press **Add input** and fill in:
 
 Press **Save**. Then open **Try it** at the bottom of the page and press the button. After a few seconds you should see a list of stories.
 
-![The Top stories script, with its code](media/tutorial-script.png)
+![The Top stories script, with its code](../media/tutorial-script.png)
 
 ## 3. Write the agent
 
@@ -110,7 +106,7 @@ In **What should it do?**, describe yourself. For example:
 Pick from these stories for me. I build web apps in TypeScript, look after a Postgres database, and like stories about how things are made. I don't follow company news.
 ```
 
-![The Morning reading automation, with a script step and an agent step](media/tutorial-automation.png)
+![The Morning reading automation, with a script step and an agent step](../media/tutorial-automation.png)
 
 ## 5. Run it
 
@@ -118,7 +114,7 @@ Press **Save and run**. You can follow each step as it happens, cancel the run, 
 
 When it finishes, choose the **Story picker** step to read your picks. Press **Copy result** to copy them as Markdown.
 
-![A finished run of Morning reading, with the picked stories](media/tutorial-run.png)
+![A finished run of Morning reading, with the picked stories](../media/tutorial-run.png)
 
 Now press **Run again**. This time the script finds little or nothing new. If there's nothing, the run ends there as **Nothing to report**, and the agent isn't used.
 
@@ -130,22 +126,20 @@ Open the automation, choose **Edit**, and go down to **Schedule**. Choose **Dail
 
 You can close Hearth now. macOS or Windows starts each run while you're signed in. If the computer is asleep, the run starts after it wakes up.
 
-## 7. Get it by email
+## 7. See if it's worth running
 
-This part is optional. In **Connections**, choose **New connection**, then **Email**. For Gmail, use an [app password](https://myaccount.google.com/apppasswords), not your normal one. Press **Save and test**.
+After a week or so, open the automation again. The chart shows which runs found something and which came back empty, with what each one cost. Hearth also tells you on **Today** when several runs in a row found nothing. Then ask for fewer points, or pause it.
 
-Then edit the automation, tick **Email me the result**, and enter your address. Hearth asks you to approve it, because automations can only email addresses you've approved.
+To get the picks by email, add an **Email** connection in **Connections**, then tick **Email me the result** in the automation. For Gmail, use an [app password](https://myaccount.google.com/apppasswords), not your normal one. Hearth only emails addresses you've approved.
 
 ## If something goes wrong
 
 - **The run failed.** Open it and choose the step marked **Failed**. The reason is at the top, and the full log is under **Details**.
 - **The agent step says the model isn't available.** Your plan may not include it. Choose another one in **Settings**.
 - **The agent failed, and now the stories are gone.** The script marks stories as seen before the agent runs. Open the failed run and choose **Continue from step 2** to give the agent the same stories again. Or use **Forget what it has seen**, then run it again. The News digest example avoids this with a third step that marks items as seen only after the agent has finished.
-- **It works, but keeps finding nothing.** Hearth tells you on **Today** after several empty runs in a row. Try fewer points, or pause it.
 
 ## What to try next
 
-- Add the **News digest** example from **Examples** on the Automations page, which reads any feeds you choose.
-- Add the **Continuous improvement** or **Build features** example to work on a Git project of yours. One agent plans and reviews, one builds and one tests, [in rounds](../README.md#improve-a-project-or-build-features).
-- Import agents and skills you already have with **Import** in the Library.
-- Read about [writing scripts](../README.md#writing-a-script) in Python, Bash or PowerShell.
+- Add the **News digest** example, which reads any feeds you choose.
+- [Let agents improve a project](improve-a-project.md) of yours, or [build a feature](build-a-feature.md) you describe.
+- Read more about [writing scripts](../scripts.md) in Python, Bash or PowerShell.

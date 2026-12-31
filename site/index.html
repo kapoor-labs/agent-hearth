@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4eee3">
-  <title>Hearth: schedule and watch agent automations on your own computer</title>
-  <meta name="description" content="A free, open source app for Mac and Windows. Build automations from agents, skills and scripts, schedule them with Copilot CLI or Claude Code, and see what each run did.">
+  <title>Hearth: put your coding agents to work, and know if it was worth it</title>
+  <meta name="description" content="Hearth runs Copilot CLI and Claude Code in loops and on schedules, on your own computer, and shows what each run got you. Free and open source, for Mac and Windows.">
   <link rel="canonical" href="https://kapoor-labs.github.io/agent-hearth/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Hearth: give your agents a routine">
-  <meta property="og:description" content="Build, schedule and watch agent automations on your own Mac or Windows PC. Works with Copilot CLI and Claude Code.">
+  <meta property="og:title" content="Put your coding agents to work. Know if it was worth it.">
+  <meta property="og:description" content="Hearth runs Copilot CLI and Claude Code in loops and on schedules, on your own computer, and shows what each run got you.">
   <meta property="og:url" content="https://kapoor-labs.github.io/agent-hearth/">
   <meta property="og:image" content="https://kapoor-labs.github.io/agent-hearth/media/social.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -21,48 +21,82 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="top">
     <a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26">Hearth</a>
-    <nav aria-label="Main"><a href="demo/">Demo</a><a href="tutorial/">Tutorial</a><a href="https://github.com/kapoor-labs/agent-hearth">GitHub</a></nav>
+    <nav aria-label="Main"><a href="demo/">Demo</a><a href="tutorial/">Tutorials</a><a href="https://github.com/kapoor-labs/agent-hearth">GitHub</a></nav>
   </header>
   <main id="main">
     <section class="hero">
-      <h1>Give your agents a <mark>routine</mark></h1>
-      <p class="lede">Hearth is a free app for your own Mac or Windows PC. Build automations from agents, skills and scripts, run them on a schedule with Copilot CLI or Claude Code, and see what each run did.</p>
-      <div class="actions"><a class="btn" href="demo/">Try the demo</a><a class="btn plain" href="tutorial/">Build your first automation</a></div>
+      <h1>Put your coding agents to work. Know if it was <mark>worth it</mark>.</h1>
+      <p class="lede">Hearth runs Copilot CLI and Claude Code in loops and on schedules, on your own computer, and shows what each run got you.</p>
+      <div class="actions"><a class="btn" href="demo/?to=/runs/demo-loop">Try the demo</a><a class="btn plain" href="tutorial/">Read the tutorials</a></div>
+      <p class="run"><span>Or start it now:</span> <code>npx agent-hearth</code></p>
     </section>
     <figure class="shot">
-      <video src="media/hearth.mp4" poster="media/film.png" width="1200" height="814" controls muted loop playsinline preload="none" aria-label="A tour of Hearth: what needs you today, building an automation, running one, reading its result, and its history"></video>
-      <figcaption>A 37-second tour, without sound. The data is made up.</figcaption>
+      <video src="media/hearth.mp4" poster="media/film.png" width="1200" height="814" controls muted loop playsinline preload="none" aria-label="A lead plans, a developer builds and a tester finds a problem. The lead sends the work back, the second round passes and Hearth opens a pull request. Then the history of an automation that keeps finding nothing."></video>
+      <figcaption>41 seconds, without sound. The real app, with made-up data.</figcaption>
     </figure>
 
     <section class="pair">
       <div>
-        <h2>Know if it was worth running</h2>
-        <p>An automation can finish without errors every day and still find nothing. Hearth keeps the two apart: did it work, and was it any use? When one keeps coming back empty, it tells you.</p>
+        <h2>It repeats until it passes</h2>
+        <p>A lead plans, a developer builds and a tester checks. If something is wrong, the lead sends the work back for another round. When it’s approved, you get a branch or a pull request.</p>
+        <p>Let it <a href="tutorial/improve-a-project/">improve a project by itself</a>, or <a href="tutorial/build-a-feature/">describe a feature to build</a>. It stops after 15 rounds at most, or at a limit you set, and tells you if the work wasn’t approved.</p>
       </div>
-      <a href="demo/automations/speaker-calls"><img src="media/history.png" alt="The page for the Speaker calls automation. Its history shows it found something in only one of its last 30 runs." width="1200" height="750" loading="lazy"></a>
+      <a href="demo/?to=/runs/demo-loop"><img src="media/loop.png" alt="A run in the demo. In round 1 the tester found a problem and the lead asked for changes." width="1200" height="750" loading="lazy"></a>
+    </section>
+
+    <section class="pair">
+      <div>
+        <h2>You see if it was worth it</h2>
+        <p>An automation can finish without errors every day and still find nothing. Hearth keeps the two apart: did it work, and was it any use? You see what each run found and what it cost.</p>
+        <p>When one keeps coming back empty, Hearth tells you, so you can change it or stop it.</p>
+      </div>
+      <a href="demo/?to=/automations/speaker-calls"><img src="media/history.png" alt="The page for the Speaker calls automation. Its history shows it found something in only one of its last 30 runs." width="1200" height="750" loading="lazy"></a>
+    </section>
+
+    <section class="pair">
+      <div>
+        <h2>Use the CLI you have</h2>
+        <p>Choose Copilot CLI or Claude Code for each step, and a model for each agent, so one model can check another’s work. Hearth uses the plan you already have.</p>
+        <p>Copilot CLI steps can also use a model on your own computer.</p>
+      </div>
+      <a href="demo/?to=/automations/improve-tidepool/edit"><img src="media/steps.png" alt="The steps of an automation. The Test step runs on Claude Code, the others on Copilot CLI." width="1200" height="750" loading="lazy"></a>
+    </section>
+
+    <section id="proof">
+      <h2>Hearth improved itself</h2>
+      <p>We ran these loops on our own projects. The work is public, so you can judge it.</p>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Automation and project</th><th scope="col" class="num">Time</th><th scope="col">Result</th><th scope="col" class="num">Credits</th><th scope="col">Pull request</th></tr></thead>
+        <tbody>
+          <tr><td>Continuous improvement, on Hearth</td><td data-label="Time" class="num">63 min</td><td data-label="Result">3 improvements, 8 new tests</td><td data-label="Credits" class="num">284</td><td data-label="Pull request"><a href="https://github.com/kapoor-labs/agent-hearth/pull/1">#1</a></td></tr>
+          <tr><td>Continuous improvement, on a search widget</td><td data-label="Time" class="num">55 min</td><td data-label="Result">3 improvements, 26 new tests</td><td data-label="Credits" class="num">165</td><td data-label="Pull request"><a href="https://github.com/kapoorlabs/kiara-site-search/pull/27">#27</a></td></tr>
+          <tr><td>Build features, on Hearth</td><td data-label="Time" class="num">42 min</td><td data-label="Result">1 feature, built but not approved</td><td data-label="Credits" class="num">244</td><td data-label="Pull request"><a href="https://github.com/kapoor-labs/agent-hearth/pull/2">#2</a></td></tr>
+        </tbody>
+      </table></div>
+      <p>Claude Opus 5.6 was the lead. The developer and the tester used a free model on the same Mac, so the credits are the lead’s.</p>
+      <p><strong>The third run wasn’t approved.</strong> Its agents weren’t allowed to open a browser, so nobody had seen the new button work. The lead refused to approve it, and Hearth opened a draft that says so. We had another agent check it in a browser afterwards, and it worked. <a href="https://github.com/kapoor-labs/agent-hearth#hearth-improved-itself">What else went wrong</a></p>
     </section>
 
     <section>
-      <h2>What you can do</h2>
+      <h2>Also in the box</h2>
       <dl class="features">
-        <div><dt>Build it on a page</dt><dd>Write agents, skills and scripts in the browser and try each one on its own. You can also import the ones you already have.</dd></div>
-        <div><dt>Mix scripts and agents</dt><dd>Let a script fetch and check, and use an agent only when there is something to think about. A script can end the run early, before the agent costs you anything.</dd></div>
-        <div><dt>Follow a run live</dt><dd>See each tool call and message as it happens. Cancel the run, skip a step, or skip only the next scheduled run.</dd></div>
-        <div><dt>Repeat until it’s right</dt><dd>One agent builds, another tests and a third reviews, for up to 15 rounds. The work happens on a separate Git branch, so your own files stay as they are.</dd></div>
-        <div><dt>Close the window</dt><dd>Schedules belong to macOS or Windows, so they run while you are signed in, even when Hearth is closed.</dd></div>
-        <div><dt>Connect your tools</dt><dd>Add email, MCP tool servers and API keys, each with a test button.</dd></div>
-        <div><dt>Pick the CLI for each step</dt><dd>One step can run on Copilot CLI and the next on Claude Code.</dd></div>
+        <div><dt>Schedules that stay</dt><dd>They belong to macOS or Windows, so they run while you’re signed in, even when Hearth is closed.</dd></div>
+        <div><dt>Scripts and agents together</dt><dd>Let a script fetch and check first. It can end the run before an agent costs you anything.</dd></div>
+        <div><dt>Live runs</dt><dd>See each tool call as it happens. Cancel the run, skip a step, or continue one that failed.</dd></div>
+        <div><dt>A library</dt><dd>Write agents, skills and scripts in the browser, or import the ones you have.</dd></div>
+        <div><dt>Your tools</dt><dd>Add email, MCP tool servers and API keys, each with a test button.</dd></div>
+        <div><dt>Results by email</dt><dd>Sent only to addresses you approved.</dd></div>
       </dl>
     </section>
 
     <section>
-      <h2>It stays on your computer</h2>
+      <h2>Safe to try</h2>
       <ul class="plain">
+        <li>Project automations work in a separate copy, on a new Git branch. Nothing is ever merged for you.</li>
+        <li>New agents can only read files until you allow more. Agents that build and test can run commands as you, so use them on code you trust.</li>
         <li>There is no Hearth account, server or tracking. Your agents still use Copilot or Claude, under your own plan.</li>
-        <li>Agents can only read files until you allow more.</li>
-        <li>Passwords and keys go in macOS Keychain, or are encrypted for your Windows account. They are never shown again.</li>
-        <li>Result emails go only to addresses you approve.</li>
-        <li>It has no npm dependencies, so there is less to trust.</li>
+        <li>Passwords and keys go in macOS Keychain, or are encrypted for your Windows account.</li>
+        <li>Hearth is new. The real Claude Code and daily use on Windows <a href="https://github.com/kapoor-labs/agent-hearth#what-has-been-tested">haven’t been tested yet</a>.</li>
       </ul>
     </section>
 
@@ -70,7 +104,7 @@
       <h2>Start it</h2>
       <p>You need <a href="https://nodejs.org">Node.js 24</a> or newer. To run agents you also need <a href="https://docs.github.com/copilot/how-tos/copilot-cli">Copilot CLI</a> or <a href="https://code.claude.com/docs">Claude Code</a>, signed in.</p>
       <pre tabindex="0"><code>npx agent-hearth</code></pre>
-      <p>Hearth opens in your browser. The <a href="tutorial/">tutorial</a> takes you from there to an automation that runs every morning.</p>
+      <p>Hearth opens in your browser. Next, <a href="tutorial/">choose a tutorial</a>. If Hearth is useful to you, a <a href="https://github.com/kapoor-labs/agent-hearth">star on GitHub</a> helps others find it.</p>
     </section>
   </main>
   <footer><p>Hearth is open source under the MIT licence. It is not made by or linked with GitHub or Anthropic.</p><p><a href="https://github.com/kapoor-labs/agent-hearth/issues">Report a problem</a></p></footer>
