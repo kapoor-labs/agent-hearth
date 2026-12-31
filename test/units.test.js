@@ -18,6 +18,7 @@ const { sendMail, checkSmtp } = await import('../src/connections/smtp.js');
 const { deliver, importMail, saveConnection, loadConnections } = await import('../src/connections/index.js');
 const { loadSettings, modelFor, saveSettings } = await import('../src/core/settings.js');
 const { closeDb } = await import('../src/core/db.js');
+const { copyText } = await import('../ui/js/clipboard.js');
 after(() => { closeDb(); box.cleanup(); });
 
 const local = (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()} ${date.getHours()}:${date.getMinutes()}`;
@@ -240,4 +241,13 @@ test('never sends Copilot the “auto” model, which fails with a custom agent'
     assert.equal(modelFor('copilot', undefined, 'auto'), 'claude-haiku-4.5');
     assert.equal(modelFor('claude', '', undefined), '');
   } finally { saveSettings({ defaultModels: before }); }
+});
+
+test('copies text unchanged, and says when the browser refuses', async () => {
+  const text = '\n# Title\n\n- [a](https://example.com)  \n<b>é</b>\n';
+  let copied;
+  assert.equal(await copyText(text, { writeText: async (value) => { copied = value; } }), true);
+  assert.equal(copied, text);
+  assert.equal(await copyText(text, { writeText: async () => { throw new Error('NotAllowedError'); } }), false);
+  assert.equal(await copyText(text, null), false);
 });

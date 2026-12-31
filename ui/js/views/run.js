@@ -1,4 +1,5 @@
 import { get, post, remove } from '../api.js';
+import { copyText } from '../clipboard.js';
 import { go } from '../app.js';
 import { h, icon, redraw } from '../dom.js';
 import { button, confirmBox, exact, HARNESS, lookOf, pageHead, plural, prose, section, stamp, ticking, toast, TRIGGERS, usageText, when } from '../ui.js';
@@ -97,6 +98,9 @@ export async function runView(context, id) {
           if (run.given && run.automationExists) { await startAutomation({ id: run.automation_id, ask: run.ask }, { given: run.given }); return; }
           const { runId } = await post(`/runs/${id}/again`);
           await go(`/runs/${runId}`);
+        } }), !live && run.result && button('Copy result', { icon: 'copy', kind: 'plain', onclick: async () => {
+          if (await copyText(run.result)) toast('Copied');
+          else toast('Your browser didn’t allow copying. You can select the text on this page and copy it yourself.', 'alert');
         } }), run.outcome === 'review' && !run.handled_at && handledButton(id, 'Mark as reviewed')],
       }),
       run.error && h('div', { class: 'notice error', role: 'alert' }, h('div', null, h('p', null, h('b', null, run.status === 'failed' ? 'This run failed. ' : ''), run.error), hint(run.error, run))),
