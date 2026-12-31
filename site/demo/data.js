@@ -113,6 +113,8 @@ export const project = {
   folder: PROJECT, uncommitted: 0, setupCommand: 'npm ci', instructions: ['AGENTS.md'], skills: ['add-a-screen'], agents: ['accessibility-checker'],
   servers: [{ name: 'browser', runs: 'npx -y browser-tools' }], hooks: [], needsApproval: true, approved: false, fingerprint: 'demo',
 };
+/** The folders the demo shows when you choose one. */
+export const folders = [settings.workspace, ...['agents', 'automations', 'scripts', 'skills'].map((name) => `${settings.workspace}/${name}`), `${HOME}/Documents`, `${HOME}/projects`, `${HOME}/projects/recipes`, PROJECT, `${PROJECT}/docs`, `${PROJECT}/src`, `${PROJECT}/test`];
 export const requirements = '1. Deleting a board can be undone. It works when the board comes back with its cards.\n2. Boards can be filtered by tag. It works when choosing a tag shows only its boards, and choosing none shows them all.';
 
 const NEWS = [

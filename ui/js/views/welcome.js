@@ -2,7 +2,8 @@ import { get, post, put } from '../api.js';
 import { go } from '../app.js';
 import { state } from '../state.js';
 import { h, redraw } from '../dom.js';
-import { button, field, input, pageHead, showErrors, toast } from '../ui.js';
+import { folderField } from '../folder.js';
+import { button, pageHead, showErrors, toast } from '../ui.js';
 import { mailImport } from './connections.js';
 import { harnessPanel } from './harness.js';
 
@@ -20,7 +21,7 @@ export async function welcomeView(context) {
     }
     await go(await path());
   };
-  redraw(folder, field({ label: 'Workspace folder', name: 'workspace', control: input(workspace, (value) => { workspace = value; }, { spellcheck: 'false' }), help: 'It is created if it doesn’t exist.' }));
+  redraw(folder, folderField({ label: 'Workspace folder', name: 'workspace', value: workspace, onchange: (value) => { workspace = value; }, help: 'Your agents, skills, scripts and automations are kept here as plain files.' }));
   const mail = h('div');
   const drawMail = (connection) => redraw(mail, connection ? h('p', { class: 'field' }, `${connection.name} is connected (${connection.from}).`) : mailImport({ file: state.mailFile, done: drawMail }));
   drawMail(connections.find((entry) => entry.type === 'smtp'));

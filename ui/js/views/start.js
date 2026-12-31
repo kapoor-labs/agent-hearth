@@ -1,7 +1,8 @@
 import { get, post } from '../api.js';
 import { go } from '../app.js';
 import { h, icon, redraw } from '../dom.js';
-import { area, button, confirmBox, field, input, plural, showErrors, suggest, toast, uid } from '../ui.js';
+import { folderField } from '../folder.js';
+import { area, button, confirmBox, field, input, plural, showErrors, toast, uid } from '../ui.js';
 
 const names = (list) => list.join(', ');
 
@@ -60,7 +61,6 @@ async function startForm(id, given) {
     const draft = { folder: '', requirements: '', setupCommand: '', ...given };
     let edited = Boolean(given);
     let runId = null;
-    let timer;
     const setup = input(draft.setupCommand, (value) => { draft.setupCommand = value; edited = true; }, { spellcheck: 'false', placeholder: 'npm ci' });
     const panel = setupPanel({ projectSetup, onfound: (found) => {
       if (edited) return;
@@ -68,7 +68,6 @@ async function startForm(id, given) {
       setup.value = draft.setupCommand;
     } });
     const look = () => panel.look(draft.folder, separateCopy);
-    const { control: folder, list } = suggest(draft.folder, recent.map((entry) => entry.folder), (value) => { draft.folder = value; clearTimeout(timer); timer = setTimeout(look, 500); }, { placeholder: '/Users/you/projects/my-app', onchange: look });
     const heading = uid('dialog');
     const start = async () => {
       try { ({ runId } = await post(`/automations/${id}/run`, draft)); box.close(); } catch (error) {
@@ -81,14 +80,13 @@ async function startForm(id, given) {
     // A message goes away once its field is being filled in.
     const settle = ({ target }) => { target.removeAttribute('aria-invalid'); target.removeAttribute('aria-errormessage'); target.closest('.field')?.querySelector('.field-error')?.remove(); };
     const form = h('div', { class: 'form', oninput: settle },
-      ask.folder && field({ label: 'Project folder', name: 'folder', control: folder, help: separateCopy ? 'The full path of a Git project on this computer. The work happens in a separate copy on a new branch.' : 'The full path of a folder on this computer. The agents work in it directly.' }),
-      ask.folder && list,
+      ask.folder && folderField({ label: 'Project folder', name: 'folder', value: draft.folder, recent: recent.map((entry) => entry.folder), onchange: (value) => { draft.folder = value; look(); }, help: separateCopy ? 'A Git project on this computer. The work happens in a separate copy on a new branch.' : 'A folder on this computer. The agents work in it directly.' }),
       ask.folder && panel.box,
       ask.requirements && field({ label: 'What should be built?', name: 'requirements', control: area(draft.requirements, (value) => { draft.requirements = value; }, { class: 'long' }), help: 'Describe each feature and how you will know it works. If you have a longer document, put it in the project and name the file here.' }),
       ask.folder && separateCopy && field({ label: 'Set up the copy with', optional: true, control: setup, help: 'A new copy has no installed packages. This command runs in it first, as you.' }));
     const before = draft.requirements;
     const close = async () => { if (draft.requirements === before || await confirmBox({ title: 'Close without starting?', message: 'What you wrote here will be lost.', action: 'Close' })) box.close(); };
-    const box = h('dialog', { class: 'wide', 'aria-labelledby': heading, oncancel: (event) => { if (event.target === box) { event.preventDefault(); close(); } }, onclose: () => { clearTimeout(timer); box.remove(); resolve(runId); } }, h('h2', { id: heading }, `Start ${name}`), form,
+    const box = h('dialog', { class: 'wide', 'aria-labelledby': heading, oncancel: (event) => { if (event.target === box) { event.preventDefault(); close(); } }, onclose: () => { box.remove(); resolve(runId); } }, h('h2', { id: heading }, `Start ${name}`), form,
       h('div', { class: 'save-bar' }, button('Go back', { kind: 'plain', onclick: close }), button('Start', { icon: 'play', onclick: start })));
     document.body.append(box);
     box.showModal();

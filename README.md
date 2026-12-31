@@ -46,7 +46,7 @@ An automation can finish without errors every day and still find nothing. Hearth
 Two examples work on a Git project of yours, with three agents. A **lead** writes the plan, a **developer** builds it, and an independent **tester** checks it. Then the lead reviews the work and sends it back until everything passes.
 
 - **Continuous improvement** decides for itself what to do next, and picks up to three improvements in each run.
-- **Build features** builds what you ask for. Choose **Run now**, enter the project folder and describe the features. It works until every requirement is met.
+- **Build features** builds what you ask for. Choose **Run now**, choose the project folder and describe the features. It works until every requirement is met.
 
 Both follow the same rules:
 

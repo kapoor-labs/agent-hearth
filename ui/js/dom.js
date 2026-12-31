@@ -16,7 +16,7 @@ const ICONS = {
   clock: 'M12 7v5l3.500 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z', spinner: 'M21 12a9 9 0 1 1-6.200-8.600',
   back: 'M15 5l-7 7 7 7', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   tool: 'M14.500 6.500a4 4 0 0 0-5.200 5.200L4 17v3h3l5.300-5.300a4 4 0 0 0 5.200-5.200L15 12l-3-3z', message: 'M4 5h16v11H9l-5 4z',
-  file: 'M6 3h8l4 4v14H6zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', mail: 'M3 6h18v13H3zM3 7l9 7 9-7', refresh: 'M20 11a8 8 0 1 0-2.300 6M20 5v6h-6',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4', folder: 'M3 6h6l2 2.500h10V19H3z', edit: 'M4 20h4L19 9l-4-4L4 16z', mail: 'M3 6h18v13H3zM3 7l9 7 9-7', refresh: 'M20 11a8 8 0 1 0-2.300 6M20 5v6h-6',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1', download: 'M12 4v11M7 11l5 5 5-5M5 20h14', script: 'M8 8l-4 4 4 4M16 8l4 4-4 4', agent: 'M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800zM19 16v4M17 18h4',
 };
 

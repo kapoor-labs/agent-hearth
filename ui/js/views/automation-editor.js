@@ -2,6 +2,7 @@ import { get, post, put } from '../api.js';
 import { go } from '../app.js';
 import { state } from '../state.js';
 import { h, icon, redraw } from '../dom.js';
+import { folderField } from '../folder.js';
 import { area, button, check, choose, confirmBox, field, HARNESS, input, modelsOf, pageHead, pills, section, showErrors, suggest, toast, when } from '../ui.js';
 import { eachStep } from '../plan.js';
 import { createInDialog } from './library.js';
@@ -190,7 +191,7 @@ export async function automationEditor(context, id) {
     const uses = new Set(eachStep(draft.steps).filter(({ step }) => step.type === 'agent').map(({ step }) => step.harness || draft.harness).concat(draft.harness));
     redraw(options, h('details', { 'data-key': 'options' }, h('summary', null, 'Folder, limits and other options'),
       h('fieldset', null, h('legend', { class: 'legend' }, 'Ask me each time I start it'), ask('folder', 'Which folder to work in', 'For an automation you use on more than one project.'), ask('requirements', 'What should be built', 'Every step gets what you write.')),
-      !draft.ask.folder && field({ label: 'Folder to work in', name: 'folder', optional: true, control: input(draft.folder, set('folder'), { spellcheck: 'false', placeholder: 'A new, empty folder for each run', onchange: lookAtProject }), help: 'A full path, such as a project. Agents can read it, and change it if you allow that.' }),
+      !draft.ask.folder && folderField({ label: 'Folder to work in', name: 'folder', value: draft.folder, empty: 'A new, empty folder for each run', onchange: (value) => { set('folder')(value); lookAtProject(); }, help: 'Such as a project. Agents can read it, and change it if you allow that.' }),
       h('div', { class: 'field' }, check('Work in a separate copy', 'For Git projects. Each run gets a new branch, so your own files and branch stay as they are until you merge it. Changes you haven’t committed aren’t included.', draft.separateCopy, (on) => { set('separateCopy')(on); drawOptions(); }, { 'data-key': 'separate-copy' })),
       h('div', { class: 'field' }, check('Use the project’s own agent setup', 'Its instructions (such as AGENTS.md), skills and agents. Copilot CLI also adds your personal instructions. Tool servers and hooks stay off until you allow them.', draft.projectSetup, (on) => { set('projectSetup')(on); project.use(on); lookAtProject(); }, { 'data-key': 'project-setup' })),
       !draft.ask.folder && project.box,

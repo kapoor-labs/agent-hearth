@@ -243,3 +243,27 @@ test('the build features example asks what to build and where', async () => {
   const again = await finished((await post(`/runs/${runId}/again`)).runId);
   assert.equal(again.given.requirements, 'A dark theme');
 });
+
+test('browses folders, marks Git projects and makes new ones', async () => {
+  const root = path.join(box.base, 'browse');
+  for (const folder of ['app 10/.git', 'app 2', '.hidden']) fs.mkdirSync(path.join(root, folder), { recursive: true });
+  fs.writeFileSync(path.join(root, 'notes.txt'), 'x');
+  const at = (folder, more = '') => `/folders?path=${encodeURIComponent(folder)}${more}`;
+
+  const found = await get(at(root));
+  assert.deepEqual(found.folders.map(({ name, git: isGit }) => [name, isGit]), [['app 2', false], ['app 10', true]]);
+  assert.equal(found.parent, path.dirname(root));
+  assert.equal((await get('/folders')).path, found.places[0].path);
+
+  const gone = path.join(root, 'gone', 'deeper');
+  assert.equal((await get(at(gone, '&nearest=1'))).path, root);
+  for (const bad of [gone, path.join(root, 'notes.txt'), 'some/folder']) {
+    const reply = await send('GET', `/api${at(bad)}`);
+    assert.equal(reply.status, 400);
+    assert.ok(reply.json.fields.path);
+  }
+
+  assert.equal((await post('/folders', { parent: root, name: ' New one ' })).path, path.join(root, 'New one'));
+  for (const name of ['', '..', '../out', 'a\\b', 'New one']) assert.ok((await send('POST', '/api/folders', { body: { parent: root, name } })).json.fields.name, name);
+  assert.equal((await send('GET', '/api/folders', { signedIn: false })).status, 401);
+});

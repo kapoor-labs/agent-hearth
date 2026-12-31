@@ -2,6 +2,7 @@ import { get, post, put, remove } from '../api.js';
 import { go } from '../app.js';
 import { state } from '../state.js';
 import { h, redraw } from '../dom.js';
+import { folderField } from '../folder.js';
 import { area, button, check, codeArea, confirmBox, emptyState, field, HARNESS, input, linkButton, modelsOf, pageHead, pills, plural, section, showErrors, stamp, suggest, ticking, toast, uid } from '../ui.js';
 import { cancelButton } from './actions.js';
 import { eventItem } from './run.js';
@@ -200,8 +201,11 @@ export async function importView(context) {
   let folder = '';
   const list = h('div', { 'aria-live': 'polite' });
   const chosen = new Set();
+  let turn = 0;
   const scan = async () => {
+    const mine = ++turn;
     const found = await post('/import/scan', { folder });
+    if (mine !== turn) return;
     chosen.clear();
     const fresh = found.filter((item) => !item.exists);
     redraw(list, section(found.length ? `Found ${found.length}` : 'Nothing found', null, found.length ? [
@@ -214,8 +218,10 @@ export async function importView(context) {
       } })),
     ] : h('p', { class: 'empty quiet' }, 'Agents are looked for in “agents” folders, and skills in “skills” folders, inside .github, .claude, .copilot and .agents.')));
   };
-  const form = h('div', { class: 'form' }, field({ label: 'Project folder', name: 'folder', optional: true, control: input('', (value) => { folder = value; }, { placeholder: state.settings?.platform === 'win32' ? 'C:\\Projects\\my-project' : '~/projects/my-project', spellcheck: 'false' }), help: 'Leave empty to look in your personal Copilot CLI and Claude Code folders.' }),
-    h('div', { class: 'actions field' }, button('Look for agents and skills', { kind: 'plain', onclick: async () => { try { showErrors(form, {}); await scan(); } catch (error) { if (error.fields?.folder) showErrors(form, error.fields); else throw error; } } })));
+  const form = h('div', { class: 'form' }, folderField({ label: 'Project folder', name: 'folder', value: folder, empty: 'Your personal Copilot CLI and Claude Code folders', help: 'Choose a project to import from it instead.', onchange: async (value) => {
+    folder = value;
+    try { await scan(); } catch (error) { list.replaceChildren(); showErrors(form, error.fields?.folder ? error.fields : { folder: error.message }); }
+  } }));
   redraw(page, [pageHead({ title: 'Import agents and skills', back: { href: '/library/agents', label: 'Library' }, lede: 'Copies them into your workspace. The originals stay as they are. Imported agents can only read files until you allow more.' }), form, list]);
   await scan();
 }

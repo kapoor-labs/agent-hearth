@@ -286,6 +286,32 @@ dialog.wide .save-bar { background: var(--card); justify-content: flex-end; bott
 .input-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr auto 44px; gap: 0 12px; align-items: end; padding-bottom: 14px; }
 .with-button { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; align-items: end; }
 .pill input:focus-visible { outline: none; }
+.folder-row { display: flex; gap: 10px; }
+.folder-button { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 1px solid var(--field-edge); border-radius: var(--radius); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s; }
+.folder-button:hover { border-color: var(--rust); }
+.folder-button .icon, .folder-list .icon { flex: none; color: var(--faint); }
+.folder-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-verb { flex: none; font-weight: 600; font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; }
+dialog.folder-picker { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+.folder-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.folder-shortcuts .btn { padding: 0 14px; font-size: .9rem; max-width: 100%; overflow-wrap: anywhere; }
+.folder-address { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 8px; margin: 16px 0 14px; }
+.folder-address .field { margin: 0; }
+.folder-address > .btn { margin-top: 29px; align-self: start; }
+.folder-list { list-style: none; margin: 0; padding: 0; height: clamp(150px, 38dvh, 340px); overflow: auto; border: 1px solid var(--edge); border-radius: var(--radius); }
+.folder-list[aria-busy=true] { opacity: .55; }
+.folder-list li + li { border-top: 1px solid var(--rule); }
+.folder-list li.quiet { padding: 14px; }
+.folder-list button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.folder-list button:hover { color: var(--rust); }
+.folder-list button:focus-visible { outline-offset: -3px; }
+.folder-list button span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-new { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: start; }
+.folder-new .field { margin-top: 14px; }
+.folder-new .btn { margin-top: 43px; }
+.folder-picker .actions { margin-top: 18px; }
+.folder-picker .actions .btn:first-child { margin-right: auto; }
+@media (max-width: 520px) { .folder-list { height: clamp(130px, 28dvh, 340px); } .folder-picker .actions .btn:first-child { flex-basis: 100%; justify-content: flex-start; margin: 0; } }
 dialog::backdrop { background: rgb(43 39 35 / .4); }
 dialog[open] { animation: rise .2s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

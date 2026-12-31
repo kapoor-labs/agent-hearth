@@ -1,6 +1,7 @@
 import { get, post, put } from '../api.js';
 import { state } from '../state.js';
 import { h, redraw } from '../dom.js';
+import { folderField } from '../folder.js';
 import { button, field, HARNESS, input, modelsOf, pageHead, pills, section, showErrors, suggest, toast } from '../ui.js';
 import { harnessPanel } from './harness.js';
 
@@ -30,7 +31,7 @@ export async function settingsView(context) {
     section('New automations', null, h('div', { class: 'form' }, h('fieldset', null, h('legend', { class: 'legend' }, 'Run agents on'), pills('Run agents on', draft.defaultHarness, Object.entries(HARNESS), set('defaultHarness'))), h('div', { class: 'pair' }, model('copilot'), model('claude')))),
     section('Email', null, h('div', { class: 'form' }, field({ label: 'Approved recipients', name: 'approvedRecipients', control: input(draft.approvedRecipients.join(', '), (value) => set('approvedRecipients')(value.split(/[,;\s]+/).filter(Boolean)), { spellcheck: 'false' }), help: 'Hearth only emails these addresses. Separate them with commas.' }))),
     section('Files', null, h('div', { class: 'form' },
-      field({ label: 'Workspace folder', name: 'workspace', control: input(draft.workspace, set('workspace'), { spellcheck: 'false' }), help: 'Your agents, skills, scripts and automations are plain files here, so you can keep them in Git. Changing this doesn’t move existing files.' }),
+      folderField({ label: 'Workspace folder', name: 'workspace', value: draft.workspace, onchange: set('workspace'), help: 'Your agents, skills, scripts and automations are plain files here, so you can keep them in Git. Changing this doesn’t move existing files.' }),
       field({ label: 'Keep runs for (days)', name: 'retentionDays', control: input(draft.retentionDays, set('retentionDays'), { type: 'number', min: 0, max: 3650, class: 'short' }), help: 'Older logs and results are deleted. 0 keeps everything.' }))));
 
   redraw(page, [

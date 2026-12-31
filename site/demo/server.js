@@ -199,6 +199,27 @@ const asksFirst = (item) => Boolean(item.ask?.folder || item.ask?.requirements);
 let project = structuredClone(seed.project);
 const inspect = (folder) => (folder?.trim() === project.folder ? project : { problem: `The demo can’t read your computer. Try its own project, ${project.folder}.` });
 
+const folders = new Set(['/', '/Users', settings.home, ...seed.folders]);
+const parentOf = (folder) => (folder === '/' ? null : folder.slice(0, folder.lastIndexOf('/')) || '/');
+const nameOf = (folder) => folder.split('/').at(-1) || '/';
+function listFolders(wanted, nearest) {
+  let path = (wanted?.trim() || settings.home).replace(/^~(?=$|\/)/, settings.home).replace(/(?<=.)\/+$/, '');
+  while (nearest && !folders.has(path) && path.startsWith('/')) path = parentOf(path);
+  if (!folders.has(path)) { const message = 'The demo only has a few made-up folders, and this isn’t one of them.'; throw new DemoError(message, { path: message }); }
+  return {
+    path, name: nameOf(path), parent: parentOf(path), places: [{ name: 'Home', path: settings.home }],
+    folders: [...folders].filter((folder) => parentOf(folder) === path).sort((a, b) => a.localeCompare(b)).map((folder) => ({ name: nameOf(folder), path: folder, git: folder === project.folder })),
+  };
+}
+function createFolder({ parent, name }) {
+  const wanted = name.trim();
+  const folder = `${parent === '/' ? '' : parent}/${wanted}`;
+  const problem = !wanted ? 'Enter a name.' : /^\.|[\\/]/.test(wanted) ? 'This name can’t be used for a folder.' : folders.has(folder) && 'There is already something with this name here.';
+  if (problem) throw new DemoError(problem, { name: problem });
+  folders.add(folder);
+  return listFolders(folder);
+}
+
 /** Starts an automation that asks for details, once they are there. */
 function startWith(item, { folder = '', requirements = '', setupCommand = '' } = {}) {
   if (!asksFirst(item)) return start(item);
@@ -390,6 +411,8 @@ const ROUTES = {
   'DELETE automations/*': ({ id }) => { if (runsOf(id).some(live)) throw new DemoError('It is running. Cancel that run first.'); return removeItem('automations', id, []); },
   'POST automations/*/run': ({ id, body }) => startWith(need('automations', id), body),
   'GET automations/*/start': ({ id }) => { const { name, ask, separateCopy, projectSetup } = need('automations', id); return { name, ask, separateCopy, projectSetup, recent: [{ folder: project.folder, setupCommand: project.setupCommand }] }; },
+  'GET folders': ({ query }) => listFolders(query.get('path'), query.get('nearest') === '1'),
+  'POST folders': ({ body }) => createFolder(body),
   'GET project': ({ query }) => inspect(query.get('folder')),
   'POST project/approve': ({ body }) => { project = { ...project, approved: Boolean(body.approved) }; return project; },
   'POST automations/*/skip-next': ({ id, body }) => { if (body.skip) skips.add(id); else skips.delete(id); changed(); return detail(id); },

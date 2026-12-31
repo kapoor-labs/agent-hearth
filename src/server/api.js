@@ -16,6 +16,7 @@ import { approveProject, inspectProject } from '../runner/project.js';
 import { stepFolder } from '../runner/step.js';
 import { diffFile } from '../runner/worktree.js';
 import { repairSchedules, scheduleHealth, schedulerLabel, setSchedule, syncSchedule } from '../scheduler/index.js';
+import { createFolder, listFolders } from './folders.js';
 import { importItems, listTemplates, scanImport, useTemplate } from './library.js';
 
 const { version } = readJson(path.join(packageRoot, 'package.json'), {});
@@ -337,6 +338,8 @@ export async function handleApi({ method, path: route, query, body }) {
       return { ok: true };
     }
   }
+  if (is('GET', 'folders')) return listFolders(query.get('path'), { nearest: query.get('nearest') === '1' });
+  if (is('POST', 'folders')) return createFolder(body.parent, body.name);
   if (is('GET', 'project')) return inspectProject(query.get('folder'), { separateCopy: query.get('separateCopy') === '1' });
   if (is('POST', 'project', 'approve')) return approveProject(body);
   if (is('POST', 'try')) return tryItem(body);
