@@ -30,6 +30,20 @@ CREATE TABLE IF NOT EXISTS locks (automation_id TEXT PRIMARY KEY, run_id TEXT NO
 CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, ok INTEGER, message TEXT, checked_at TEXT, used_at TEXT);
 `;
 
+// Added after the first release. Existing databases get them the first time they are opened.
+const ADDED = { runs: { loops: 'TEXT', copy: 'TEXT', setup: 'TEXT' }, steps: { round: 'INTEGER', rounds: 'INTEGER' } };
+
+function addColumns(handle) {
+  for (const [table, columns] of Object.entries(ADDED)) {
+    const names = () => handle.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name);
+    for (const [name, type] of Object.entries(columns)) {
+      if (names().includes(name)) continue;
+      // The app and a scheduled run can open an old database at the same moment.
+      try { handle.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`); } catch (error) { if (!names().includes(name)) throw error; }
+    }
+  }
+}
+
 let open;
 
 export function db() {
@@ -40,6 +54,7 @@ export function db() {
   const handle = new DatabaseSync(file);
   handle.exec('PRAGMA busy_timeout = 8000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
   handle.exec(SCHEMA);
+  addColumns(handle);
   open = { file, handle };
   return handle;
 }
@@ -88,7 +103,7 @@ const parse = (row, keys) => {
   for (const key of keys) copy[key] = copy[key] ? JSON.parse(copy[key]) : null;
   return copy;
 };
-export const readRun = (row) => parse(row, ['metrics', 'usage', 'definition']);
+export const readRun = (row) => parse(row, ['metrics', 'usage', 'definition', 'loops', 'copy', 'setup']);
 export const readStep = (row) => parse(row, ['metrics', 'usage']);
 export const getRun = (id) => readRun(one('SELECT * FROM runs WHERE id = ?', id));
 export const getSteps = (id) => all('SELECT * FROM steps WHERE run_id = ? ORDER BY idx', id).map(readStep);

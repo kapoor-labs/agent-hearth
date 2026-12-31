@@ -1,0 +1,105 @@
+{
+  "order": 3,
+  "name": "Continuous improvement",
+  "description": "A lead picks the next improvements for your project and plans them. A developer builds them, a separate tester checks them, and the lead reviews both and sends the work back until it is right, for up to 15 rounds. On Copilot the lead uses Claude Opus 5.6, and the other two share one model on this computer if you have one. You can change that.",
+  "needs": [
+    "agent",
+    "git"
+  ],
+  "scripts": {},
+  "agents": {
+    "lead": {
+      "name": "Lead",
+      "description": "Chooses improvements, writes the plan and reviews the work. It can run checks, and it is told not to edit files.",
+      "permissions": [
+        "read",
+        "shell"
+      ],
+      "models": {
+        "copilot": "claude-opus-5.6",
+        "claude": "opus"
+      }
+    },
+    "developer": {
+      "name": "Developer",
+      "description": "Builds what the plan says and reports what it did.",
+      "permissions": [
+        "read",
+        "write",
+        "shell"
+      ],
+      "models": {
+        "copilot": "local",
+        "claude": "sonnet"
+      }
+    },
+    "tester": {
+      "name": "Tester",
+      "description": "Checks the developer’s work on its own: runs the checks, tries the changes and writes tests. It is told not to change the product.",
+      "permissions": [
+        "read",
+        "write",
+        "shell"
+      ],
+      "models": {
+        "copilot": "local",
+        "claude": "sonnet"
+      }
+    }
+  },
+  "automation": {
+    "name": "Continuous improvement",
+    "description": "Plans the next improvements, builds them, tests them and reviews them until the lead approves.",
+    "steps": [
+      {
+        "name": "Find improvements and plan",
+        "type": "agent",
+        "ref": "lead",
+        "timeoutMinutes": 45,
+        "prompt": "Study this project and list the improvements or features that would help its users most. Choose up to 3 to build now, skipping anything earlier runs already did. Then write the plan for the developer. Don't change any files."
+      },
+      {
+        "name": "",
+        "type": "repeat",
+        "max": 15,
+        "steps": [
+          {
+            "name": "Build",
+            "type": "agent",
+            "ref": "developer",
+            "timeoutMinutes": 90,
+            "prompt": "Round 1: carry out the plan. Later rounds: fix what the last review and the tests found, and finish any part of the plan that is still open. Then report."
+          },
+          {
+            "name": "Test",
+            "type": "agent",
+            "ref": "tester",
+            "role": "test",
+            "timeoutMinutes": 60,
+            "prompt": "Test the work against every item in the plan's checklist. Run the project's checks, try each change as a user would, and add the tests that are missing. Then report."
+          },
+          {
+            "name": "Review",
+            "type": "agent",
+            "ref": "lead",
+            "timeoutMinutes": 45,
+            "prompt": "Review the work against every item in the plan's checklist. Read the changes and the test report, and run the most important checks yourself. Approve only if every item passes. Otherwise write the next instructions for the developer and the tester."
+          }
+        ]
+      },
+      {
+        "name": "Write the summary",
+        "type": "agent",
+        "ref": "lead",
+        "timeoutMinutes": 20,
+        "prompt": "Write a short summary for the owner of this project: what was built and why it helps, how it was checked, what is left or uncertain, and what you would do next. Don't change any files."
+      }
+    ],
+    "schedule": {
+      "type": "manual"
+    },
+    "separateCopy": true,
+    "timeoutMinutes": 1440,
+    "projectSetup": true
+  }
+}

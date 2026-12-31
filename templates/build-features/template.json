@@ -1,0 +1,109 @@
+{
+  "order": 4,
+  "name": "Build features",
+  "description": "You start it by hand, choose a project and say what you want. A lead turns that into a plan, a developer builds it, a separate tester checks it, and the lead sends the work back until every requirement is met, for up to 15 rounds. On Copilot the lead uses Claude Opus 5.6, and the other two share one model on this computer if you have one. You can change that.",
+  "needs": [
+    "agent",
+    "git"
+  ],
+  "scripts": {},
+  "agents": {
+    "feature-lead": {
+      "name": "Feature lead",
+      "description": "Turns your requirements into a plan and reviews the work against them. It can run checks, and it is told not to edit files.",
+      "permissions": [
+        "read",
+        "shell"
+      ],
+      "models": {
+        "copilot": "claude-opus-5.6",
+        "claude": "opus"
+      }
+    },
+    "developer": {
+      "name": "Developer",
+      "description": "Builds what the plan says and reports what it did.",
+      "permissions": [
+        "read",
+        "write",
+        "shell"
+      ],
+      "models": {
+        "copilot": "local",
+        "claude": "sonnet"
+      }
+    },
+    "tester": {
+      "name": "Tester",
+      "description": "Checks the developer’s work on its own: runs the checks, tries the changes and writes tests. It is told not to change the product.",
+      "permissions": [
+        "read",
+        "write",
+        "shell"
+      ],
+      "models": {
+        "copilot": "local",
+        "claude": "sonnet"
+      }
+    }
+  },
+  "automation": {
+    "name": "Build features",
+    "description": "Builds what you ask for in the project you choose, and tests and reviews it until every requirement is met.",
+    "steps": [
+      {
+        "name": "Plan the features",
+        "type": "agent",
+        "ref": "feature-lead",
+        "timeoutMinutes": 45,
+        "prompt": "The user has said what to build in this project. Study the requirements and the project, then write the plan for the developer and the tester. If the requirements can't be planned safely, write your questions instead and stop. Don't change any files."
+      },
+      {
+        "name": "",
+        "type": "repeat",
+        "max": 15,
+        "steps": [
+          {
+            "name": "Build",
+            "type": "agent",
+            "ref": "developer",
+            "timeoutMinutes": 90,
+            "prompt": "Round 1: carry out the plan. Later rounds: fix what the last review and the tests found, and finish any part of the plan that is still open. Then report."
+          },
+          {
+            "name": "Test",
+            "type": "agent",
+            "ref": "tester",
+            "role": "test",
+            "timeoutMinutes": 60,
+            "prompt": "Test the work against every item in the plan's checklist. Run the project's checks, try each change as a user would, and add the tests that are missing. Then report."
+          },
+          {
+            "name": "Review",
+            "type": "agent",
+            "ref": "feature-lead",
+            "timeoutMinutes": 45,
+            "prompt": "Review the work against every requirement and every item in the plan's checklist. Read the changes and the test report, and run the most important checks yourself. Approve only if every requirement is met and every item passes. Otherwise write the next instructions for the developer and the tester."
+          }
+        ]
+      },
+      {
+        "name": "Write the summary",
+        "type": "agent",
+        "ref": "feature-lead",
+        "timeoutMinutes": 20,
+        "prompt": "Write a short summary for the user: for each requirement whether it is met and how that was checked, how to try it, the assumptions that were made, and what is left or uncertain. Don't change any files."
+      }
+    ],
+    "schedule": {
+      "type": "manual"
+    },
+    "ask": {
+      "folder": true,
+      "requirements": true
+    },
+    "separateCopy": true,
+    "projectSetup": true,
+    "timeoutMinutes": 1440
+  }
+}

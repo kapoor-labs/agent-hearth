@@ -145,6 +145,7 @@ Then edit the automation, tick **Email me the result**, and enter your address. 
 
 ## What to try next
 
-- Add the **News digest** example from the welcome page, which reads any feeds you choose.
+- Add the **News digest** example from **Examples** on the Automations page, which reads any feeds you choose.
+- Add the **Continuous improvement** or **Build features** example to work on a Git project of yours. One agent plans and reviews, one builds and one tests, [in rounds](../README.md#improve-a-project-or-build-features).
 - Import agents and skills you already have with **Import** in the Library.
 - Read about [writing scripts](../README.md#writing-a-script) in Python, Bash or PowerShell.

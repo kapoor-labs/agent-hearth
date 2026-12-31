@@ -1,7 +1,7 @@
 import { get, post, put } from '../api.js';
 import { state } from '../state.js';
 import { h, redraw } from '../dom.js';
-import { button, field, HARNESS, input, pageHead, pills, section, showErrors, suggest, toast } from '../ui.js';
+import { button, field, HARNESS, input, modelsOf, pageHead, pills, section, showErrors, suggest, toast } from '../ui.js';
 import { harnessPanel } from './harness.js';
 
 export async function settingsView(context) {
@@ -16,7 +16,7 @@ export async function settingsView(context) {
   const changed = () => { status.textContent = dirty() ? 'Unsaved changes' : ''; };
   context.guard(dirty);
   const set = (key) => (value) => { draft[key] = value; changed(); };
-  const model = (id) => { const { control, list } = suggest(draft.defaultModels[id], harnesses.find((entry) => entry.id === id).models, (value) => { draft.defaultModels[id] = value; changed(); }, { placeholder: 'Its usual model' }); return h('div', null, field({ label: `${HARNESS[id]} model`, control }), list); };
+  const model = (id) => { const { control, list } = suggest(draft.defaultModels[id], modelsOf(harnesses.find((entry) => entry.id === id)), (value) => { draft.defaultModels[id] = value; changed(); }, { placeholder: 'Its usual model' }); return h('div', null, field({ label: `${HARNESS[id]} model`, control }), list); };
 
   const schedules = h('div');
   const drawHealth = (value) => redraw(schedules, [

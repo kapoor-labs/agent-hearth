@@ -1,6 +1,7 @@
 // Stands in for Hearth's own server, so the real screens work on a web page. Nothing leaves the browser
 // and nothing is saved: reloading the page starts over.
 import { describeSchedule, nextRuns, scheduleProblem } from '../js/schedule.js';
+import { eachStep, planSlots } from '../js/plan.js';
 import * as seed from './data.js';
 
 const { base, version } = document.documentElement.dataset;
@@ -29,29 +30,69 @@ const changed = () => streams.forEach((stream) => stream.dispatchEvent(new Event
 
 const stepTitle = (step) => step.name || find(`${step.type}s`, step.ref)?.name || step.ref;
 
-function planStep(step, n) {
-  const made = (seed.behaviours[`${step.type}/${step.ref}`] ?? (() => seed.unknownBehaviour(step.type)))({ n });
+function planStep({ step, round, reviews, idx }, n) {
+  const made = (seed.behaviours[`${step.type}/${step.ref}`] ?? (() => seed.unknownBehaviour(step.type)))({ n, round, reviews, first: idx === 0 });
   const events = made.events ?? (made.output ?? []).map((text, index, all) => [(index + 1) / (all.length + 1), 'output', '', text]);
   return { ...made, events: made.error ? [...events, [0.9, 'error', '', made.error]] : events };
 }
 
 /** `n` counts back from the newest past run, or is -1 for a run the visitor starts. */
-function newRun({ automation, trigger, at, n, tryout = false }) {
-  const usesAgent = automation.steps.some((step) => step.type === 'agent');
+function newRun({ automation, trigger, at, n, tryout = false, given }) {
+  const usesAgent = eachStep(automation.steps).some(({ step }) => step.type === 'agent');
+  const slots = planSlots(automation);
   const run = {
     id: n === -1 ? `demo-new-${nextRun++}` : `demo-${automation.id}-${iso(at).slice(0, 10)}`, automation_id: automation.id, automation_name: automation.name, trigger, status: 'queued', outcome: null, summary: '', error: null,
     created_at: iso(at), started_at: null, finished_at: null, handled_at: null, harness: usesAgent ? automation.harness : null, metrics: {}, usage: {},
-    private: { definition: structuredClone(automation), events: [], tryout, plans: automation.steps.map((step) => planStep(step, n)), wake: () => {} },
-    steps: automation.steps.map((step, idx) => {
-      const harness = step.type === 'agent' ? step.harness || automation.harness : null;
-      return {
-        idx, name: stepTitle(step), type: step.type, status: 'pending', started_at: null, finished_at: null, attempts: 1, error: null, summary: '', metrics: {}, prompt: step.prompt ?? '', files: [], hasLog: false, usage: null,
-        harness, model: harness && (step.model || settings.defaultModels[harness]),
-      };
-    }),
+    private: { definition: structuredClone(automation), events: [], tryout, slots, diffs: {}, testDiffs: {}, plans: slots.map((slot) => planStep(slot, n)), wake: () => {} },
+    steps: slots.filter((slot) => !slot.round).map((slot) => rowOf(automation, slot)),
   };
+  if (automation.separateCopy) run.copy = { repo: automation.folder, branch: `hearth/${automation.id}-${run.id}`, base: '4f1c9a7e2b', open: true };
+  if (given) run.given = given;
+  if (automation.projectSetup) run.setup = { ...project, servers: project.servers.map((server) => server.name) };
   runs.push(run);
   return run;
+}
+
+function rowOf(automation, { step, idx, position, round, rounds, reviews, tests }) {
+  const harness = step.type === 'agent' ? step.harness || automation.harness : null;
+  return {
+    idx, position, round, rounds, reviews: Boolean(reviews), tests: Boolean(tests), name: stepTitle(step), type: step.type, status: 'pending', started_at: null, finished_at: null, attempts: 1, error: null, summary: '', metrics: {}, prompt: step.prompt ?? '', files: [], hasLog: false, usage: null,
+    harness, model: harness && (step.model || find('agents', step.ref)?.models?.[harness] || settings.defaultModels[harness]),
+  };
+}
+
+const loopAt = (run, position) => run.loops?.find((loop) => loop.position === position);
+
+/** The step to work on next, or null when its repeat is over. A round's steps appear when the round starts. */
+function openStep(run, slot) {
+  if (!slot.round) return run.steps.find((step) => step.idx === slot.idx);
+  const { definition } = run.private;
+  if (!loopAt(run, slot.position)) run.loops = [...(run.loops ?? []), { position: slot.position, name: definition.steps[slot.position].name, max: slot.rounds, rounds: [], ended: null }];
+  const loop = loopAt(run, slot.position);
+  if (loop.ended) return null;
+  if (slot.at === 0) {
+    loop.rounds.push({ round: slot.round, verdict: null });
+    const rows = run.private.slots.filter((entry) => entry.position === slot.position && entry.round === slot.round).map((entry) => rowOf(definition, entry));
+    run.steps = [...run.steps, ...rows].sort((a, b) => a.idx - b.idx);
+  }
+  return run.steps.find((step) => step.idx === slot.idx);
+}
+
+function closeRound(run, slot, step) {
+  if (!slot.round) return;
+  const loop = loopAt(run, slot.position);
+  const round = loop.rounds.at(-1);
+  const plan = run.private.plans[slot.idx];
+  if (plan.diff && run.copy && step.status === 'succeeded') { run.private.diffs[slot.round] = plan.diff; round.changes = plan.changes; }
+  const skipped = step.status === 'skipped';
+  if (slot.tests) {
+    round.test = skipped ? { result: 'skipped', summary: 'You skipped this step.' } : plan.test ?? { result: 'unclear', summary: plan.summary };
+    if (plan.testDiff && run.copy && !skipped) { run.private.testDiffs[slot.round] = plan.testDiff; round.testChanges = plan.testChanges; }
+  }
+  if (!slot.reviews) return;
+  Object.assign(round, { verdict: skipped ? 'skipped' : plan.verdict ?? (slot.round > 1 ? 'approved' : 'changes'), summary: skipped ? '' : plan.summary, checklist: skipped ? undefined : plan.checklist });
+  if (round.verdict === 'approved') loop.ended = 'approved';
+  else if (slot.round === slot.rounds) loop.ended = 'max';
 }
 
 const say = (run, index, at, [, type, title, text]) => run.private.events.push({ id: nextEvent++, step_idx: index, at: iso(at), type, title, text });
@@ -63,12 +104,19 @@ function finishStep(run, step, plan, at) {
     usage: plan.usage ? { ...plan.usage, model: step.model } : null, files: Object.entries(files).map(([name, text]) => ({ name, size: new Blob([text]).size })),
   });
   for (const [key, value] of Object.entries(plan.usage ?? {})) run.usage[key] = (run.usage[key] ?? 0) + value;
-  if (plan.outcome) Object.assign(run, { outcome: plan.outcome, summary: plan.summary, metrics: plan.metrics ?? {} });
+  if (plan.outcome && !step.round) Object.assign(run, { outcome: plan.outcome, summary: plan.summary, metrics: plan.metrics ?? {} });
 }
 
 function finishRun(run, at, status = 'succeeded', error = null) {
   for (const step of run.steps) {
     if (['pending', 'running'].includes(step.status)) Object.assign(step, { finished_at: step.started_at && iso(at), status: step.status === 'running' ? status : 'not_run' });
+  }
+  for (const loop of run.loops ?? []) if (loop.rounds.at(-1).verdict === null) loop.rounds.at(-1).verdict = 'stopped';
+  const unapproved = run.loops?.find((loop) => loop.ended === 'max');
+  if (unapproved) Object.assign(run, { outcome: 'review', summary: `Not approved after ${unapproved.max} rounds, the most allowed. ${run.summary}` });
+  if (run.copy) {
+    const total = Object.values(run.private.diffs).length;
+    run.copy = { ...run.copy, open: false, removed: !total, hasDiff: total > 0, changes: total ? (run.loops ?? []).flatMap((loop) => loop.rounds).flatMap((round) => [round.changes, round.testChanges]).filter((item) => item?.files).reduce((sum, next) => ({ files: Math.min(sum.files + next.files, 4), added: sum.added + next.added, removed: sum.removed + next.removed })) : null };
   }
   Object.assign(run, { status, error, finished_at: iso(at), outcome: status === 'succeeded' ? run.outcome ?? 'results' : null });
 }
@@ -77,13 +125,16 @@ function finishRun(run, at, status = 'succeeded', error = null) {
 function writeHistory(run, n) {
   let at = Date.parse(run.created_at) + 600;
   run.started_at = iso(at);
-  for (const step of run.steps) {
-    const plan = run.private.plans[step.idx];
+  for (const slot of run.private.slots) {
+    const step = openStep(run, slot);
+    if (!step) continue;
+    const plan = run.private.plans[slot.idx];
     const length = (plan.past ?? plan.seconds) * (0.8 + ((n * 7) % 5) / 10) * 1000;
     step.started_at = iso(at);
     for (const event of plan.events) say(run, step.idx, at + event[0] * length, event);
     at += length;
     finishStep(run, step, plan, at);
+    closeRound(run, slot, step);
     if (plan.error) { finishRun(run, at, 'failed', plan.error); return; }
     if (plan.stop) break;
   }
@@ -99,8 +150,10 @@ async function play(run) {
   await pause(run, 350);
   if (!live(run)) return;
   Object.assign(run, { status: 'running', started_at: iso(Date.now()) });
-  for (const step of run.steps) {
-    if (step.status === 'skipped') continue;
+  for (const slot of run.private.slots) {
+    const step = openStep(run, slot);
+    if (!step) continue;
+    if (step.status === 'skipped') { closeRound(run, slot, step); continue; }
     const plan = run.private.plans[step.idx];
     Object.assign(step, { status: 'running', started_at: iso(Date.now()) });
     changed();
@@ -112,8 +165,9 @@ async function play(run) {
       if (step.status === 'skipped') break;
       if (event.length > 1) { say(run, step.idx, Date.now(), event); changed(); }
     }
-    if (step.status === 'skipped') continue;
+    if (step.status === 'skipped') { closeRound(run, slot, step); continue; }
     finishStep(run, step, plan, Date.now());
+    closeRound(run, slot, step);
     if (plan.error) { finishRun(run, Date.now(), 'failed', plan.error); changed(); return; }
     if (plan.stop) break;
   }
@@ -121,11 +175,11 @@ async function play(run) {
   changed();
 }
 
-function start(automation, tryout = false) {
+function start(automation, tryout = false, given = undefined) {
   const problem = Object.values(tryout ? {} : problemsOf(automation))[0];
   if (problem) throw new DemoError(`It can’t run yet. ${problem}`);
   if (runs.some((run) => run.automation_id === automation.id && live(run))) throw new DemoError('It is already running.');
-  const run = newRun({ automation, trigger: 'manual', at: Date.now(), n: -1, tryout });
+  const run = newRun({ automation, trigger: 'manual', at: Date.now(), n: -1, tryout, given });
   play(run);
   changed();
   return { runId: run.id };
@@ -136,21 +190,39 @@ function start(automation, tryout = false) {
 const publicRun = ({ private: hidden, steps, ...run }) => {
   if (run.status !== 'running') return run;
   const current = steps.find((step) => step.status === 'running');
-  return { ...run, stepCount: steps.length, step: current ? { index: current.idx, name: current.name } : null };
+  return { ...run, stepCount: hidden.definition.steps.length, step: current ? { index: current.position, name: current.name, round: current.round, rounds: current.rounds } : null };
 };
 const newest = (filter) => runs.filter(filter).sort((a, b) => b.created_at.localeCompare(a.created_at));
 const runsOf = (id) => newest((run) => run.automation_id === id);
+
+const asksFirst = (item) => Boolean(item.ask?.folder || item.ask?.requirements);
+let project = structuredClone(seed.project);
+const inspect = (folder) => (folder?.trim() === project.folder ? project : { problem: `The demo can’t read your computer. Try its own project, ${project.folder}.` });
+
+/** Starts an automation that asks for details, once they are there. */
+function startWith(item, { folder = '', requirements = '', setupCommand = '' } = {}) {
+  if (!asksFirst(item)) return start(item);
+  const fields = {
+    ...(item.ask.folder && (folder.trim() ? inspect(folder).problem && { folder: inspect(folder).problem } : { folder: 'Choose the project folder.' })),
+    ...(item.ask.requirements && !requirements.trim() && { requirements: 'Say what should be built.' }),
+  };
+  if (Object.keys(fields).length) throw new DemoError(Object.values(fields)[0], fields);
+  return start({ ...item, folder: item.ask.folder ? folder.trim() : item.folder }, false, { folder, requirements, setupCommand });
+}
 
 function problemsOf(item) {
   const problems = {};
   if (!item.name) problems.name = 'Give this automation a name.';
   if (!item.steps.length) problems.steps = 'Add at least one step.';
-  item.steps.forEach((step, index) => {
+  item.steps.forEach((step, index) => { if (step.type === 'repeat' && step.steps.length < 2) problems[`steps.${index}.steps`] = 'A repeat needs at least two steps: one that works and one that reviews.'; else if (step.type === 'repeat' && step.steps.at(-1).type !== 'agent') problems[`steps.${index}.steps`] = 'The last step has to be an agent, because it decides when the work is done.'; });
+  if (asksFirst(item) && item.schedule.type !== 'manual') problems.schedule = 'This automation asks for details when it starts, so it can only be started by hand.';
+  if (item.separateCopy && !item.folder && !item.ask?.folder) problems.folder = 'Choose the project to work on.';
+  eachStep(item.steps).forEach(({ step, key }) => {
     const used = find(`${step.type}s`, step.ref);
-    if (!used) problems[`steps.${index}.ref`] = step.ref ? `“${step.ref}” no longer exists.` : `Choose ${step.type === 'agent' ? 'an agent' : 'a script'}.`;
-    if (step.type === 'agent' && !step.prompt?.trim()) problems[`steps.${index}.prompt`] = 'Say what the agent should do.';
+    if (!used) problems[`${key}.ref`] = step.ref ? `“${step.ref}” no longer exists.` : `Choose ${step.type === 'agent' ? 'an agent' : 'a script'}.`;
+    if (step.type === 'agent' && !step.prompt?.trim()) problems[`${key}.prompt`] = 'Say what the agent should do.';
     if (step.type !== 'script') return;
-    for (const input of used?.inputs ?? []) if (input.required && !step.inputs?.[input.name] && !input.default) problems[`steps.${index}.inputs.${input.name}`] = `${input.label || input.name} is needed.`;
+    for (const input of used?.inputs ?? []) if (input.required && !step.inputs?.[input.name] && !input.default) problems[`${key}.inputs.${input.name}`] = `${input.label || input.name} is needed.`;
   });
   const schedule = scheduleProblem(item.schedule);
   if (schedule) problems.schedule = schedule;
@@ -161,6 +233,7 @@ function problemsOf(item) {
   return problems;
 }
 
+const withNames = (step) => (step.type === 'repeat' ? { ...step, steps: step.steps.map(withNames) } : { ...step, refName: find(`${step.type}s`, step.ref)?.name });
 function describe(item) {
   const history = runsOf(item.id);
   const done = history.filter((run) => ['succeeded', 'failed'].includes(run.status));
@@ -168,7 +241,7 @@ function describe(item) {
   const active = history.find(live);
   const last = history.find((run) => !live(run));
   return {
-    ...item, steps: item.steps.map((step) => ({ ...step, refName: find(`${step.type}s`, step.ref)?.name })), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext: skips.has(item.id),
+    ...item, steps: item.steps.map(withNames), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext: skips.has(item.id),
     problems: problemsOf(item), last: last ? publicRun(last) : null, active: active ? publicRun(active) : null, emptyStreak: streak < 0 ? done.length : streak,
   };
 }
@@ -221,14 +294,14 @@ function searchRuns(query) {
 function runDetail(run) {
   const { definition, tryout } = run.private;
   return {
-    ...publicRun(run), tryout, overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: stepTitle(step), type: step.type })), folder: `${settings.dataFolder}/runs/${run.id}`,
+    ...publicRun(run), tryout, ask: definition.ask, overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: step.type === 'repeat' ? step.name || 'Repeat until approved' : stepTitle(step), type: step.type, max: step.max })), folder: `${settings.dataFolder}/runs/${run.id}`,
     automationExists: Boolean(find('automations', run.automation_id)), result: '', steps: run.steps.map(({ contents, ...step }) => step),
   };
 }
 
 function usesOf(kind, id) {
   if (kind === 'skills') return store.agents.filter((agent) => agent.skills.includes(id)).map((agent) => ({ kind: 'agents', id: agent.id, name: agent.name }));
-  return store.automations.filter((item) => item.steps.some((step) => `${step.type}s` === kind && step.ref === id)).map((item) => ({ kind: 'automations', id: item.id, name: item.name }));
+  return store.automations.filter((item) => eachStep(item.steps).some(({ step }) => `${step.type}s` === kind && step.ref === id)).map((item) => ({ kind: 'automations', id: item.id, name: item.name }));
 }
 const describeItem = (kind, item) => ({ ...item, usedBy: usesOf(kind, item.id), folder: `${settings.workspace}/${kind}` });
 const describeConnection = (item) => ({
@@ -265,7 +338,7 @@ function removeItem(kind, id, uses) {
 
 function saveAutomation(id, body) {
   const { refName, scheduleText, next, skipNext, problems, last, active, emptyStreak, insights, runs: past, stateSaved, ...rest } = body;
-  const item = { description: '', folder: '', harness: settings.defaultHarness, overlap: 'skip', timeoutMinutes: 60, limits: { credits: 0, dollars: 0 }, emptyRunNotice: 3, notify: null, ...rest, id };
+  const item = { description: '', folder: '', separateCopy: false, projectSetup: false, ask: { folder: false, requirements: false }, setupCommand: '', harness: settings.defaultHarness, overlap: 'skip', timeoutMinutes: 60, limits: { credits: 0, dollars: 0 }, emptyRunNotice: 3, notify: null, ...rest, id };
   if (item.schedule.type === 'manual') item.scheduleOn = false;
   const paused = Boolean(item.scheduleOn) && Object.keys(problemsOf(item)).length > 0;
   if (paused) item.scheduleOn = false;
@@ -304,8 +377,8 @@ const ROUTES = {
   'POST schedule-health/repair': () => ({ supported: true, label: settings.scheduler, problems: [] }),
   'GET templates': () => seed.templates,
   'POST templates/*': ({ id }) => {
-    const [name, from] = id === 'folder-report' ? ['Folder report', 'downloads-report'] : ['News digest', 'news-digest'];
-    return saveAutomation(uniqueId('automations', name), { ...structuredClone(seed.automations.find((item) => item.id === from)), name, scheduleOn: false, notify: null });
+    const { name } = seed.templates.find((item) => item.id === id);
+    return saveAutomation(uniqueId('automations', name), { ...structuredClone(seed.automations.find((item) => item.id === seed.templateFrom[id])), name, scheduleOn: false, notify: null });
   },
   'POST import/scan': () => [],
   'POST import': () => [],
@@ -315,7 +388,10 @@ const ROUTES = {
   'GET automations/*': ({ id }) => detail(id),
   'PUT automations/*': ({ id, body }) => { need('automations', id); return saveAutomation(id, body); },
   'DELETE automations/*': ({ id }) => { if (runsOf(id).some(live)) throw new DemoError('It is running. Cancel that run first.'); return removeItem('automations', id, []); },
-  'POST automations/*/run': ({ id }) => start(need('automations', id)),
+  'POST automations/*/run': ({ id, body }) => startWith(need('automations', id), body),
+  'GET automations/*/start': ({ id }) => { const { name, ask, separateCopy, projectSetup } = need('automations', id); return { name, ask, separateCopy, projectSetup, recent: [{ folder: project.folder, setupCommand: project.setupCommand }] }; },
+  'GET project': ({ query }) => inspect(query.get('folder')),
+  'POST project/approve': ({ body }) => { project = { ...project, approved: Boolean(body.approved) }; return project; },
   'POST automations/*/skip-next': ({ id, body }) => { if (body.skip) skips.add(id); else skips.delete(id); changed(); return detail(id); },
   'POST automations/*/forget': () => ({ ok: true }),
   'POST automations/*/schedule': ({ id, body }) => {
@@ -342,13 +418,20 @@ const ROUTES = {
     return { text, cut: false, size: text.length };
   },
   'GET runs/*/files/*': ({ run, index, query }) => {
-    const text = run.steps[index]?.contents?.[query.get('name')];
+    const text = run.steps.find((step) => step.idx === Number(index))?.contents?.[query.get('name')];
     if (text === undefined) throw missing('This file is no longer here.');
+    return { text, cut: false, size: text.length };
+  },
+  'GET runs/*/changes': ({ run, query }) => {
+    const { diffs, testDiffs } = run.private;
+    const round = Number(query.get('round'));
+    const text = round ? (query.get('part') === 'tests' ? testDiffs : diffs)[round] : Object.keys(diffs).flatMap((key) => [diffs[key], testDiffs[key]]).filter(Boolean).join('\n');
+    if (!text) throw missing('No files changed.');
     return { text, cut: false, size: text.length };
   },
   'POST runs/*/cancel': ({ run }) => { if (live(run)) { finishRun(run, Date.now(), 'cancelled'); run.private.wake(); changed(); } return { ok: true }; },
   'POST runs/*/skip-step': ({ run, body }) => {
-    const step = run.steps[body.index];
+    const step = run.steps.find((entry) => entry.idx === Number(body.index));
     if (!['pending', 'running'].includes(step?.status)) throw new DemoError('This step has already finished.');
     const wasRunning = step.status === 'running';
     Object.assign(step, { status: 'skipped', finished_at: wasRunning ? iso(Date.now()) : null, summary: 'You skipped this step.' });
@@ -357,7 +440,7 @@ const ROUTES = {
     return { ok: true };
   },
   'POST runs/*/handled': ({ run, body }) => { run.handled_at = body?.handled === false ? null : iso(Date.now()); changed(); return { ok: true }; },
-  'POST runs/*/again': ({ run }) => (run.private.tryout ? start(run.private.definition, true) : start(need('automations', run.automation_id))),
+  'POST runs/*/again': ({ run }) => (run.private.tryout ? start(run.private.definition, true) : startWith(need('automations', run.automation_id), run.given)),
   'DELETE runs/*': ({ run }) => { if (live(run)) throw new DemoError('Cancel this run first.'); runs.splice(runs.indexOf(run), 1); changed(); return { ok: true }; },
 
   'GET connections': () => ({ connections: store.connections.map(describeConnection), copilotServers: ['github'], secretStore: settings.secretStore }),
@@ -410,7 +493,7 @@ document.addEventListener('click', (event) => {
   event.stopPropagation();
   const file = document.createElement('a');
   file.href = URL.createObjectURL(new Blob([answer('GET', link.href).text], { type: 'text/plain' }));
-  file.download = new URL(link.href).searchParams.get('name') ?? 'log.txt';
+  file.download = new URL(link.href).searchParams.get('name') ?? (link.href.includes('/changes') ? 'changes.diff' : 'log.txt');
   file.click();
 }, true);
 
@@ -424,4 +507,6 @@ for (const automation of store.automations) {
   const times = nextRuns(automation.schedule, 40, new Date(now - 30 * 24 * HOUR)).filter((time) => time < now - 2 * 60_000);
   times.forEach((time, index) => { const n = times.length - 1 - index; writeHistory(newRun({ automation, trigger: 'schedule', at: time.getTime(), n }), n); });
 }
+for (const [n, days] of [2, 6].entries()) writeHistory(newRun({ automation: find('automations', 'improve-tidepool'), trigger: 'manual', at: now - days * 24 * HOUR - 3 * HOUR, n }), n);
+writeHistory(newRun({ automation: { ...find('automations', 'build-features'), folder: project.folder }, trigger: 'manual', at: now - 4 * 24 * HOUR, n: 0, given: { folder: project.folder, requirements: seed.requirements, setupCommand: project.setupCommand } }), 0);
 for (const run of newest((entry) => entry.outcome === 'review').slice(1)) run.handled_at = iso(Date.parse(run.finished_at) + HOUR);

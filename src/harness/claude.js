@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { ensureDir, isWindows, writeFileAtomic } from '../core/paths.js';
-import { copySkills, describeArguments, short, toolLabel } from './common.js';
+import { GUARDED, bothNames, copySkills, describeArguments, projectInstructions, short, toolLabel } from './common.js';
 
 const TOOLS = { read: ['Read', 'Glob', 'Grep'], write: ['Write', 'Edit'], shell: isWindows ? ['PowerShell', 'Bash'] : ['Bash'], web: ['WebFetch', 'WebSearch'] };
 
@@ -17,27 +17,37 @@ export const claude = {
   models: ['haiku', 'sonnet', 'opus'],
   install: { command: 'npm install -g @anthropic-ai/claude-code', signIn: 'claude auth login', docs: 'https://code.claude.com/docs/en/setup' },
 
-  prepare({ agent, skills, connections, model, stepDir, cwd, readable, writable, limits }) {
+  prepare({ agent, skills, connections, model, stepDir, cwd, readable, writable, limits, guarded, project }) {
     const config = ensureDir(path.join(stepDir, 'private', 'claude'));
     const instructions = path.join(config, 'instructions.md');
     const mcp = path.join(config, 'mcp.json');
-    writeFileAtomic(instructions, agent.instructions);
-    writeFileAtomic(mcp, JSON.stringify({ mcpServers: connections.mcpServers }));
-    const tools = [...agent.permissions.flatMap((permission) => TOOLS[permission]), ...(skills.length ? ['Skill'] : [])];
+    // Project settings can start programs, so they only load once the user has approved them as they are now.
+    const projectSettings = Boolean(project?.approved);
+    const claudeReads = (file) => /(^|\/)CLAUDE\.md$/.test(file);
+    const reads = projectSettings && project.instructions.some(claudeReads);
+    const extra = project ? projectInstructions(project, (file) => (projectSettings ? !reads && /(^|\/)AGENTS\.md$/.test(file) : /(^|\/)(AGENTS|CLAUDE)\.md$/.test(file))) : '';
+    const mcpServers = { ...(projectSettings ? project.mcpServers : {}), ...connections.mcpServers };
+    const useSkills = skills.length > 0 || Boolean(projectSettings && project.skills.length);
+    const useAgents = Boolean(projectSettings && project.agents.length);
+    writeFileAtomic(instructions, [agent.instructions, extra].filter(Boolean).join('\n\n'));
+    writeFileAtomic(mcp, JSON.stringify({ mcpServers }));
+    const tools = [...agent.permissions.flatMap((permission) => TOOLS[permission]), ...(useSkills ? ['Skill'] : []), ...(useAgents ? ['Task'] : [])];
     const allowed = [
-      ...(agent.permissions.includes('write') ? [cwd, ...writable].map((folder) => `Edit(${rulePath(folder)})`) : []),
+      ...(agent.permissions.includes('write') ? bothNames([cwd, ...writable]).map((folder) => `Edit(${rulePath(folder)})`) : []),
       ...(agent.permissions.includes('shell') ? TOOLS.shell : []),
       ...(agent.permissions.includes('web') ? TOOLS.web : []),
-      ...(skills.length ? ['Skill'] : []),
-      ...Object.keys(connections.mcpServers).map((name) => `mcp__${name}__*`),
+      ...(useSkills ? ['Skill'] : []),
+      ...(useAgents ? ['Task'] : []),
+      ...Object.keys(mcpServers).map((name) => `mcp__${name}__*`),
     ];
     const args = [
       '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--permission-mode', 'default', '--permission-prompts', 'none',
       '--append-system-prompt-file', instructions, '--strict-mcp-config', '--mcp-config', mcp,
-      // The user's own settings stay on because they can hold the sign-in; project settings could run code we didn't choose.
-      '--setting-sources', 'user', `--tools=${tools.join(',')}`,
+      // The user's own settings stay on because they can hold the sign-in.
+      '--setting-sources', projectSettings ? 'user,project' : 'user', `--tools=${tools.join(',')}`,
     ];
     if (allowed.length) args.push('--allowedTools', ...allowed);
+    if (guarded && agent.permissions.includes('shell')) args.push('--disallowedTools', ...TOOLS.shell.flatMap((tool) => GUARDED.map(([program, command]) => `${tool}(${program} ${command}:*)`)));
     for (const folder of [...readable, ...writable]) args.push('--add-dir', folder);
     if (skills.length) {
       const plugin = path.join(config, 'plugin');

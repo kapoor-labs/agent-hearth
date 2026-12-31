@@ -38,7 +38,34 @@ An automation can finish without errors every day and still find nothing. Hearth
 - **Schedule it.** Every few minutes, hourly, daily, on chosen weekdays or monthly. You can skip only the next run.
 - **Follow a run live.** See each tool call and message, cancel the run, skip a step, or run it again. Every step keeps its log, result and files.
 - **Connect your tools.** Add email, MCP tool servers and API keys, each with a test button.
+- **Repeat until it's right.** One agent does the work, another tests it and a third reviews it, for up to 15 rounds. See [below](#improve-a-project-or-build-features).
 - **Pick the CLI for each step.** One step can run on Copilot CLI and the next on Claude Code.
+
+## Improve a project, or build features
+
+Two examples work on a Git project of yours, with three agents. A **lead** writes the plan, a **developer** builds it, and an independent **tester** checks it. Then the lead reviews the work and sends it back until everything passes.
+
+- **Continuous improvement** decides for itself what to do next, and picks up to three improvements in each run.
+- **Build features** builds what you ask for. Choose **Run now**, enter the project folder and describe the features. It works until every requirement is met.
+
+Both follow the same rules:
+
+- **Your files stay as they are.** Each run works in its own copy of the project, on a new Git branch. Nothing is merged or pushed. Changes you haven't committed aren't included.
+- **Approval needs passing tests.** If the tester finds a problem or gives no clear result, there is another round, even if the lead approves. If you skip the test yourself, the lead decides alone.
+- **You see every round.** The run shows what the developer and the tester changed, what passed, and what the lead asked for.
+- **It stops by itself.** It ends when the work is approved, after 15 rounds, when two rounds in a row change nothing, or at your time or credit limit.
+- **The developer and tester can be free.** Hearth offers the models on this computer that Copilot CLI is set up to use, for example from LM Studio. The steps run one at a time, so if both use the same model, only one has to be loaded. The lead can stay on a stronger model.
+
+To start, add either one from **Examples** on the Automations page. For Continuous improvement, also choose the project folder under **Folder, limits and other options**. You can add a repeat with a tester to your own automations too, with **Add a repeat**.
+
+### The project's own setup
+
+Agents also follow the setup in the project they work on:
+
+- **Instructions, skills and agents** are used straight away, for example `AGENTS.md`, `CLAUDE.md`, and the skills and agents in `.github` or `.claude`. With Copilot CLI, your personal Copilot instructions and skills apply too.
+- **Tool servers and hooks** can start programs on your computer, so they stay off until you allow them. Hearth shows you the commands first, and asks again if they change.
+
+You can switch this off for any automation. The agents can edit files and run commands as you. The copy protects your files from ordinary edits, but it isn't a locked box, so use this on projects whose code you trust.
 
 ## Safety
 
@@ -79,6 +106,7 @@ From your copy of the repository:
 ```sh
 node bin/hearth.js list               # your automations
 node bin/hearth.js run <automation>   # run one now and wait
+node bin/hearth.js run build-features --folder ~/projects/shop --requirements @features.md
 node bin/hearth.js cancel <run>
 node bin/hearth.js status             # what is running, and whether schedules are in place
 ```
@@ -92,6 +120,8 @@ Hearth is new, so here is exactly what has run:
 | | Tested with |
 |---|---|
 | macOS and Copilot CLI | The real tool, including real scheduled runs |
+| Continuous improvement and Build features | Three real runs on macOS with Copilot CLI, all on very small projects: Claude Opus 5.6 as the lead and one free model in LM Studio as both developer and tester. One run of each was approved in round 1. In a third, building features, we undid part of the developer's work on purpose: the tester caught it, the lead sent it back, and round 2 was approved. Longer runs, runs with Claude Code and runs on Windows have only been tested with stand-ins |
+| A project's own setup | On macOS with Copilot CLI: instructions, a skill and an agent were used, and a tool server and a hook ran only after they were allowed. `git push` was refused |
 | Windows | Automatic tests on a GitHub Windows machine, including a job started by Task Scheduler. Not yet used day to day, or with the real Copilot CLI or Claude Code |
 | Claude Code | A stand-in that follows its documentation, not yet the real tool |
 

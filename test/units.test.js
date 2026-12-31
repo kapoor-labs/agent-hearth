@@ -109,6 +109,18 @@ test('gives each step only what its agent was allowed', async () => {
   assert.equal(value(claudeArgs, '--max-budget-usd')[0], '2');
 });
 
+test('allows edits under both names of a linked folder', () => {
+  const real = fs.mkdtempSync(path.join(fs.realpathSync.native(box.base), 'real-'));
+  const link = path.join(box.base, 'link');
+  fs.symlinkSync(real, link, 'junction');
+  const input = { agent: { name: 'A', description: '', instructions: 'Hi', permissions: ['write'] }, skills: [], connections: { mcpServers: {}, copilotServers: [] }, model: '', stepDir: path.join(box.base, 's3'), cwd: link, readable: [], writable: [], limits: {} };
+  for (const [name, rule] of [['copilot', 'write('], ['claude', 'Edit(']]) {
+    const rules = harnesses[name].prepare(input).args.filter((arg) => arg.startsWith(rule));
+    assert.equal(rules.length, 2, name);
+    assert.ok(rules.some((entry) => entry.includes(path.basename(real))) && rules.some((entry) => entry.includes('/link/')), name);
+  }
+});
+
 test('keeps what was typed in agent, skill and script files', () => {
   const agent = { name: 'Größe: "A" #1', description: 'Says: yes\nand no', instructions: '---\nnot frontmatter\n---\nHello', permissions: [], skills: ['one', 'two'], connections: [], models: { copilot: 'auto', claude: '' } };
   assert.deepEqual(saveItem('agents', 'round', agent), { ...agent, id: 'round' });

@@ -23,6 +23,7 @@ copy('docs/media', 'media');
 copy('ui/js', 'demo/js');
 copy('src/core/markdown.js', 'demo/js/markdown.js');
 copy('src/core/schedule.js', 'demo/js/schedule.js');
+copy('src/core/plan.js', 'demo/js/plan.js');
 for (const file of ['server.js', 'data.js', 'demo.css']) copy(`site/demo/${file}`, `demo/demo/${file}`);
 write('demo/app.css', read('ui/app.css').replaceAll('url(/fonts/', 'url(../fonts/'));
 write('demo/index.html', read('ui/index.html')

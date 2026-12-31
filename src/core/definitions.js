@@ -1,13 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { formatFrontmatter, parseFrontmatter } from './frontmatter.js';
-import { ensureDir, isInside, writeFileAtomic, writeJson } from './paths.js';
+import { eachStep } from './plan.js';
+import { ensureDir, isInside, writeFileAtomic, writeJson, expandHome } from './paths.js';
 import { scheduleProblem } from './schedule.js';
 import { isEmail, loadSettings } from './settings.js';
 
 export const KINDS = ['agents', 'skills', 'scripts', 'automations'];
 export const HARNESSES = ['copilot', 'claude'];
 export const PERMISSIONS = ['read', 'write', 'shell', 'web'];
+export const MAX_ROUNDS = 15;
+export const MAX_REQUIREMENTS = 60_000;
+/** Copilot CLI refuses a smaller --max-ai-credits. */
+export const MIN_CREDITS = 30;
 export const RUNTIMES = { node: 'main.mjs', python: 'main.py', bash: 'main.sh', powershell: 'main.ps1' };
 
 export class UserError extends Error {
@@ -72,20 +77,31 @@ const readers = {
   },
 };
 
+const normalizeStep = (step) => ({
+  name: text(step.name).trim(), type: step.type === 'agent' ? 'agent' : 'script', ref: text(step.ref),
+  ...(step.type === 'agent'
+    ? { prompt: text(step.prompt), harness: HARNESSES.includes(step.harness) ? step.harness : '', model: text(step.model).trim() }
+    : { inputs: Object.fromEntries(Object.entries(step.inputs ?? {}).map(([key, value]) => [key, text(value)])) }),
+  timeoutMinutes: Number(step.timeoutMinutes) || 15,
+  onFailure: ['stop', 'continue', 'retry'].includes(step.onFailure) ? step.onFailure : 'stop',
+  retries: Math.min(5, Math.max(1, Math.trunc(Number(step.retries)) || 1)),
+});
+
+const normalizeRepeat = (step) => ({
+  name: text(step.name).trim(), type: 'repeat', max: Math.min(MAX_ROUNDS, Math.max(1, Math.trunc(Number(step.max)) || MAX_ROUNDS)),
+  steps: (Array.isArray(step.steps) ? step.steps : []).filter((inner) => inner?.type !== 'repeat')
+    .map((inner, at, all) => ({ ...normalizeStep(inner), ...(inner.role === 'test' && at < all.length - 1 ? { role: 'test' } : {}) })),
+});
+
 export function normalizeAutomation(data) {
   return {
     id: data.id, name: text(data.name).trim(), description: text(data.description).trim(),
     harness: HARNESSES.includes(data.harness) ? data.harness : loadSettings().defaultHarness,
     folder: text(data.folder).trim(),
-    steps: (Array.isArray(data.steps) ? data.steps : []).map((step) => ({
-      name: text(step.name).trim(), type: step.type === 'agent' ? 'agent' : 'script', ref: text(step.ref),
-      ...(step.type === 'agent'
-        ? { prompt: text(step.prompt), harness: HARNESSES.includes(step.harness) ? step.harness : '', model: text(step.model).trim() }
-        : { inputs: Object.fromEntries(Object.entries(step.inputs ?? {}).map(([key, value]) => [key, text(value)])) }),
-      timeoutMinutes: Number(step.timeoutMinutes) || 15,
-      onFailure: ['stop', 'continue', 'retry'].includes(step.onFailure) ? step.onFailure : 'stop',
-      retries: Math.min(5, Math.max(1, Math.trunc(Number(step.retries)) || 1)),
-    })),
+    separateCopy: Boolean(data.separateCopy), setupCommand: text(data.setupCommand).trim(),
+    projectSetup: Boolean(data.projectSetup),
+    ask: { folder: Boolean(data.ask?.folder), requirements: Boolean(data.ask?.requirements) },
+    steps: (Array.isArray(data.steps) ? data.steps : []).map((step) => (step.type === 'repeat' ? normalizeRepeat(step) : normalizeStep(step))),
     schedule: data.schedule ?? { type: 'manual' },
     scheduleOn: Boolean(data.scheduleOn),
     overlap: data.overlap === 'queue' ? 'queue' : 'skip',
@@ -96,6 +112,17 @@ export function normalizeAutomation(data) {
       ? { connection: text(data.notify.connection), to: text(data.notify.to).trim(), when: ['always', 'useful', 'problem'].includes(data.notify.when) ? data.notify.when : 'useful' }
       : null,
   };
+}
+
+export const asksFirst = (automation) => Boolean(automation.ask?.folder || automation.ask?.requirements);
+
+/** Fills in what the user said when they started a run. The saved automation stays as it is. */
+export function withGiven(automation, given = {}) {
+  const next = { ...automation };
+  if (automation.ask?.folder && given.folder !== undefined) next.folder = expandHome(given.folder);
+  if (automation.ask?.folder && automation.separateCopy && given.setupCommand !== undefined) next.setupCommand = text(given.setupCommand).trim();
+  if (automation.ask?.requirements) next.given = { requirements: text(given.requirements).trim() };
+  return next;
 }
 
 export function readItem(kind, id) {
@@ -111,6 +138,7 @@ export function readItem(kind, id) {
 /** What to call a step: its own name, or the name of the agent or script it uses. */
 export function stepName(step, items) {
   if (step.name) return step.name;
+  if (step.type === 'repeat') return 'Repeat until approved';
   const kind = `${step.type}s`;
   return items?.[`${kind}/${step.ref}`]?.name || (exists(kind, step.ref) && readItem(kind, step.ref)?.name) || step.ref;
 }
@@ -126,14 +154,35 @@ export function listItems(kind) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Returns { field: message } for everything that would stop this automation from running. */
-export function automationProblems(automation, { connections = [] } = {}) {
+/** A quick look for Git's folder. The run itself checks with Git. */
+function insideRepository(folder) {
+  for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, '.git'))) return true;
+    if (path.dirname(at) === at) return false;
+  }
+}
+
+/**
+ * Returns { field: message } for everything that would stop this automation from running.
+ * What it asks for at the start only has to be there when it is `starting`.
+ */
+export function automationProblems(automation, { connections = [], starting = false } = {}) {
   const problems = {};
   if (!automation.name) problems.name = 'Give this automation a name.';
   if (!automation.steps.length) problems.steps = 'Add at least one step.';
   automation.steps.forEach((step, index) => {
+    if (step.type !== 'repeat') return;
+    if (step.steps.length < 2) problems[`steps.${index}.steps`] = 'Add a step that does the work and an agent that reviews it.';
+    else if (step.steps.at(-1).type !== 'agent') problems[`steps.${index}.steps`] = 'The last step in here has to be an agent, because it decides when the work is approved.';
+    else {
+      const tests = step.steps.filter((inner) => inner.role === 'test');
+      if (tests.length > 1) problems[`steps.${index}.steps`] = 'Use one tester in here.';
+      else if (tests.length && (step.steps.at(-2) !== tests[0] || step.steps.length < 3)) problems[`steps.${index}.steps`] = 'The tester has to come after the work and right before the review.';
+      else if (tests.length && tests[0].type !== 'agent') problems[`steps.${index}.steps`] = 'The tester has to be an agent, because it reports what passed and what failed.';
+    }
+  });
+  eachStep(automation.steps).forEach(({ step, key }) => {
     const item = step.ref && exists(`${step.type}s`, step.ref) ? readItem(`${step.type}s`, step.ref) : null;
-    const key = `steps.${index}`;
     if (!step.ref) problems[`${key}.ref`] = `Choose ${step.type === 'agent' ? 'an agent' : 'a script'}.`;
     else if (!item) problems[`${key}.ref`] = `“${step.ref}” no longer exists.`;
     else if (item.broken) problems[`${key}.ref`] = item.broken;
@@ -152,8 +201,16 @@ export function automationProblems(automation, { connections = [] } = {}) {
   });
   if (!(automation.timeoutMinutes > 0 && automation.timeoutMinutes <= 1440)) problems.timeoutMinutes = 'Use 1 to 1440 minutes.';
   if (automation.folder && !(path.isAbsolute(automation.folder) && fs.existsSync(automation.folder))) problems.folder = 'This folder does not exist. Use a full path.';
+  else if (!automation.folder && automation.ask?.folder) { if (starting) problems.folder = 'Choose the project folder.'; }
+  else if (automation.separateCopy && !automation.folder) problems.folder = 'Choose the project folder to copy.';
+  else if (automation.separateCopy && !insideRepository(automation.folder)) problems.folder = 'A separate copy needs a Git project, and this folder isn’t in one.';
+  const usesCopilot = eachStep(automation.steps).some(({ step }) => step.type === 'agent' && (step.harness || automation.harness) === 'copilot');
+  if (usesCopilot && automation.limits.credits > 0 && automation.limits.credits < MIN_CREDITS) problems['limits.credits'] = `Copilot CLI accepts ${MIN_CREDITS} credits or more. Use 0 for no limit.`;
   const schedule = scheduleProblem(automation.schedule);
   if (schedule) problems.schedule = schedule;
+  else if (asksFirst(automation) && automation.schedule.type !== 'manual') problems.schedule = 'This automation asks for details when it starts, so it can only be started by hand.';
+  if (starting && automation.ask?.requirements && !automation.given?.requirements) problems.requirements = 'Say what should be built.';
+  else if (automation.given?.requirements?.length > MAX_REQUIREMENTS) problems.requirements = `Keep this under ${MAX_REQUIREMENTS.toLocaleString('en')} characters. Put longer documents in the project and name the file here.`;
   if (automation.notify) {
     if (!connections.some((entry) => entry.id === automation.notify.connection && entry.type === 'smtp')) problems['notify.connection'] = 'Choose an email connection.';
     if (!isEmail(automation.notify.to)) problems['notify.to'] = 'Enter an email address.';
@@ -219,7 +276,7 @@ export function usedBy(kind, id) {
   const uses = [];
   const add = (type, item) => uses.push({ kind: type, id: item.id, name: item.name });
   if (kind === 'agents' || kind === 'scripts') {
-    for (const item of listItems('automations')) if (item.steps.some((step) => `${step.type}s` === kind && step.ref === id)) add('automations', item);
+    for (const item of listItems('automations')) if (eachStep(item.steps).some(({ step }) => `${step.type}s` === kind && step.ref === id)) add('automations', item);
   }
   if (kind === 'skills') for (const item of listItems('agents')) if (item.skills?.includes(id)) add('agents', item);
   if (kind === 'connections') {

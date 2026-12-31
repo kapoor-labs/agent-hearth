@@ -4,8 +4,33 @@ export function cleanOutcome(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const metrics = {};
   for (const [name, amount] of Object.entries(value.metrics ?? {}).slice(0, 20)) if (Number.isFinite(amount)) metrics[name.slice(0, 40)] = amount;
-  if (!OUTCOMES.includes(value.outcome)) return null;
-  return { outcome: value.outcome, summary: typeof value.summary === 'string' ? value.summary.trim().slice(0, 500) : '', metrics, stop: value.stop === true };
+  const review = cleanVerdict(value) ?? cleanTest(value);
+  const outcome = OUTCOMES.includes(value.outcome) ? value.outcome : review && (review.verdict === 'approved' || review.test === 'passed' ? 'results' : 'review');
+  if (!outcome) return null;
+  return { outcome, summary: typeof value.summary === 'string' ? value.summary.trim().slice(0, 500) : '', metrics, stop: value.stop === true, ...review };
+}
+
+function countChecks(checklist) {
+  const count = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
+  const [passed, total] = [count(checklist?.passed), count(checklist?.total)];
+  return passed !== null && total !== null && total > 0 && passed <= total ? { passed, total } : null;
+}
+
+/** Only a plain “approved” with every check passed counts as approval. */
+function cleanVerdict({ verdict, checklist }) {
+  if (typeof verdict !== 'string' || !verdict.trim()) return null;
+  const checks = countChecks(checklist);
+  const approved = verdict.trim().toLowerCase() === 'approved' && !(checks && checks.passed < checks.total);
+  return { verdict: approved ? 'approved' : 'changes', ...(checks ? { checklist: checks } : {}) };
+}
+
+/** “Passed” needs at least one counted check, and all of them passed. */
+function cleanTest({ test, checklist }) {
+  if (typeof test !== 'string' || !test.trim()) return null;
+  const checks = countChecks(checklist);
+  const said = test.trim().toLowerCase();
+  const result = said === 'passed' ? (!checks ? 'unclear' : checks.passed === checks.total ? 'passed' : 'failed') : said === 'failed' ? 'failed' : 'unclear';
+  return { test: result, ...(checks ? { checklist: checks } : {}) };
 }
 
 /** Reads the closing ```outcome block of an agent's answer and returns the answer without it. */

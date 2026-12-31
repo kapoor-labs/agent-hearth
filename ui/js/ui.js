@@ -84,8 +84,11 @@ export function usageText(usage) {
 }
 export const prose = (text) => h('div', { class: 'prose', innerHTML: renderMarkdown(text.replace(/```outcome[\s\S]*?(```|$)/g, '').trim()) });
 
+/** Where a run is now: “Step 2 of 3: Write it”, or “Round 3 of 15: Developer” inside a repeat. */
+export const progressText = ({ step, stepCount }) => (!step ? '' : step.round ? `Round ${step.round} of ${step.rounds}: ${step.name}` : `Step ${step.index + 1} of ${stepCount}: ${step.name}`);
+
 export function runRow(run, { showName = true } = {}) {
-  const live = run.step ? `Step ${run.step.index + 1} of ${run.stepCount}: ${run.step.name}` : '';
+  const live = progressText(run);
   return h('li', { class: 'row run-row link-row' }, stamp(run),
     h('div', null, h('h3', null, h('a', { href: `/runs/${run.id}`, 'data-key': run.id }, showName ? run.automation_name : run.error || run.summary || live || TRIGGERS[run.trigger] || 'Run')),
       showName && h('p', { class: 'sub' }, live || run.error || run.summary || TRIGGERS[run.trigger])),
@@ -107,9 +110,11 @@ export function pills(label, value, options, onchange) {
   const name = uid('pills');
   return h('div', { class: 'pills', role: 'radiogroup', 'aria-label': label }, options.map(([key, text]) => h('label', { class: 'pill' }, h('input', { type: 'radio', name, 'data-key': `${label}-${key}`, checked: key === value, onchange: () => onchange(key) }), h('span', null, text))));
 }
+/** Models to offer for a CLI, with the ones on this computer first. */
+export const modelsOf = (harness) => [...(harness?.local ?? []).map(({ id, name }) => [id, `${name}, on this computer, no credits`]), ...(harness?.models ?? [])];
 export function suggest(value, options, onchange, props = {}) {
   const id = uid('list');
-  return { control: input(value, onchange, { list: id, spellcheck: 'false', ...props }), list: h('datalist', { id }, options.map((option) => h('option', { value: option }))) };
+  return { control: input(value, onchange, { list: id, spellcheck: 'false', ...props }), list: h('datalist', { id }, options.map((option) => (Array.isArray(option) ? h('option', { value: option[0], label: option[1] }) : h('option', { value: option })))) };
 }
 /** Tab indents, as in any code editor. Esc then Tab moves on, so the keyboard is never stuck. */
 export function codeArea(value, onchange, props = {}) {

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { all, exec, getRun, getSteps, now, one, readRun } from '../core/db.js';
-import { HARNESSES, RUNTIMES, UserError, automationProblems, deleteItem, exists, isId, itemFolder, listItems, normalizeAutomation, readItem, stepName, saveItem, slug, usedBy } from '../core/definitions.js';
+import { HARNESSES, RUNTIMES, UserError, asksFirst, automationProblems, deleteItem, exists, isId, itemFolder, listItems, normalizeAutomation, readItem, stepName, saveItem, slug, usedBy } from '../core/definitions.js';
+import { planSlots } from '../core/plan.js';
 import { ensureDir, homePath, isInside, packageRoot, readJson, runDir } from '../core/paths.js';
 import { describeSchedule, nextRuns } from '../core/schedule.js';
 import { isEmail, loadSettings, saveSettings } from '../core/settings.js';
@@ -11,7 +12,9 @@ import { secretStoreLabel } from '../connections/secrets.js';
 import { harnessStatus, testHarness } from '../harness/index.js';
 import { emptyStreak } from '../runner/run.js';
 import { activeRun, applyRetention, cancelRun, deleteRun, setSkipNext, skipStep, startRun } from '../runner/start.js';
+import { approveProject, inspectProject } from '../runner/project.js';
 import { stepFolder } from '../runner/step.js';
+import { diffFile } from '../runner/worktree.js';
 import { repairSchedules, scheduleHealth, schedulerLabel, setSchedule, syncSchedule } from '../scheduler/index.js';
 import { importItems, listTemplates, scanImport, useTemplate } from './library.js';
 
@@ -43,7 +46,7 @@ const publicSettings = () => {
   return { ...rest, dataFolder: homePath(), secretStore: secretStoreLabel(), scheduler: schedulerLabel(), platform: process.platform, version, home: os.homedir() };
 };
 
-const RUN_COLUMNS = 'id, automation_id, automation_name, trigger, status, outcome, summary, error, created_at, started_at, finished_at, handled_at, harness, metrics, usage';
+const RUN_COLUMNS = 'id, automation_id, automation_name, trigger, status, outcome, summary, error, created_at, started_at, finished_at, handled_at, harness, metrics, usage, loops, copy';
 const listRuns = (where, params, limit, offset = 0) => all(`SELECT ${RUN_COLUMNS} FROM runs WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...params, limit, offset).map((row) => {
   const { definition, ...run } = readRun(row);
   return run;
@@ -51,11 +54,12 @@ const listRuns = (where, params, limit, offset = 0) => all(`SELECT ${RUN_COLUMNS
 
 function progressOf(run) {
   if (run.status !== 'running') return run;
-  const steps = all('SELECT idx, name, status FROM steps WHERE run_id = ? ORDER BY idx', run.id);
-  const current = steps.find((step) => step.status === 'running');
-  return { ...run, stepCount: steps.length, step: current ? { index: current.idx, name: current.name } : null };
+  const { steps } = getRun(run.id).definition;
+  const current = one("SELECT idx, name, round, rounds FROM steps WHERE run_id = ? AND status = 'running' ORDER BY idx DESC", run.id);
+  return { ...run, stepCount: steps.length, step: current ? { index: planSlots({ steps })[current.idx]?.position ?? current.idx, name: current.name, round: current.round, rounds: current.rounds } : null };
 }
 
+const withNames = (step) => (step.type === 'repeat' ? { ...step, steps: step.steps.map(withNames) } : { ...step, refName: step.ref && stepName({ ...step, name: '' }) });
 
 function describeAutomation(item, connections = loadConnections()) {
   if (item.broken) return { id: item.id, name: item.name, broken: item.broken, steps: [], schedule: { type: 'manual' }, scheduleText: '', next: [], problems: {} };
@@ -63,7 +67,7 @@ function describeAutomation(item, connections = loadConnections()) {
   const [last] = listRuns("automation_id = ? AND status NOT IN ('queued', 'running')", [item.id], 1);
   const [active] = listRuns("automation_id = ? AND status IN ('queued', 'running')", [item.id], 1);
   return {
-    ...item, steps: item.steps.map((step) => ({ ...step, refName: step.ref && stepName({ ...step, name: '' }) })), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext,
+    ...item, steps: item.steps.map(withNames), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext,
     problems: automationProblems(item, { connections }), last: last ?? null, active: active ? progressOf(active) : null, emptyStreak: emptyStreak(item.id),
   };
 }
@@ -140,11 +144,26 @@ function runDetail(id) {
   if (!run) throw missing('This run is no longer here. It may have been deleted.');
   const result = path.join(runDir(id), 'result.md');
   const { pid, heartbeat_at: beat, definition, ...rest } = run;
+  const slots = planSlots(definition);
+  if (rest.copy) rest.copy = { ...rest.copy, hasDiff: fs.existsSync(diffFile(run.id)) };
   return {
-    ...rest, tryout: Boolean(definition.tryout), overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: stepName(step, definition.items), type: step.type })),
+    ...rest, tryout: Boolean(definition.tryout), overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: stepName(step, definition.items), type: step.type, max: step.max })),
+    ask: definition.ask,
+    given: asksFirst(definition) ? { folder: definition.folder, requirements: definition.given?.requirements ?? '', setupCommand: definition.setupCommand } : null,
     folder: runDir(id), automationExists: exists('automations', run.automation_id), result: fs.existsSync(result) ? readText(result, 500_000).text : '',
-    steps: getSteps(id).map(({ child_pid: child, child_mark: mark, ...step }) => ({ ...step, prompt: definition.steps[step.idx]?.prompt ?? '', files: outputFiles(id, step), hasLog: fs.existsSync(path.join(stepFolder(id, step.idx, step.name), 'log.txt')) })),
+    steps: getSteps(id).map(({ child_pid: child, child_mark: mark, ...step }) => ({ ...step, position: slots[step.idx]?.position, reviews: Boolean(slots[step.idx]?.reviews), tests: Boolean(slots[step.idx]?.tests), prompt: slots[step.idx]?.step.prompt ?? '', files: outputFiles(id, step), hasLog: fs.existsSync(path.join(stepFolder(id, step.idx, step.name), 'log.txt')) })),
   };
+}
+
+/** What the start form offers: projects used before, newest first, each with the command that set up its copy. */
+function startDetails(id) {
+  const item = readItem('automations', id);
+  if (!item || item.broken) throw missing('This automation no longer exists.');
+  const seen = new Map();
+  const add = ({ folder, setupCommand }) => { if (folder && !seen.has(folder) && fs.existsSync(folder)) seen.set(folder, setupCommand ?? ''); };
+  for (const { folder, setupCommand } of all(`SELECT json_extract(definition, '$.folder') AS folder, json_extract(definition, '$.setupCommand') AS setupCommand FROM runs WHERE ${REAL} AND json_extract(definition, '$.folder') != '' ORDER BY automation_id = ? DESC, created_at DESC LIMIT 200`, id)) add({ folder, setupCommand });
+  listItems('automations').forEach(add);
+  return { name: item.name, ask: item.ask, separateCopy: item.separateCopy, projectSetup: item.projectSetup, recent: [...seen].slice(0, 8).map(([folder, setupCommand]) => ({ folder, setupCommand })) };
 }
 
 function stepFile(id, index, name) {
@@ -284,7 +303,8 @@ export async function handleApi({ method, path: route, query, body }) {
       health.at = 0;
       return { ok: true };
     }
-    if (is('POST', 'automations', '*', 'run')) return { runId: startRun({ automationId: id }) };
+    if (is('POST', 'automations', '*', 'run')) return { runId: startRun({ automationId: id, given: body ?? {} }) };
+    if (is('GET', 'automations', '*', 'start')) return startDetails(id);
     if (is('POST', 'automations', '*', 'skip-next')) { setSkipNext(id, Boolean(body.skip)); return automationDetail(id); }
     if (is('POST', 'automations', '*', 'forget')) { fs.rmSync(homePath('state', id), { recursive: true, force: true }); return { ok: true }; }
     if (is('POST', 'automations', '*', 'schedule')) {
@@ -317,6 +337,8 @@ export async function handleApi({ method, path: route, query, body }) {
       return { ok: true };
     }
   }
+  if (is('GET', 'project')) return inspectProject(query.get('folder'), { separateCopy: query.get('separateCopy') === '1' });
+  if (is('POST', 'project', 'approve')) return approveProject(body);
   if (is('POST', 'try')) return tryItem(body);
   if (is('GET', 'templates')) return listTemplates().map(({ id: templateId, name, description, needs }) => ({ id: templateId, name, description, needs }));
   if (is('POST', 'templates', '*')) return useTemplate(id);
@@ -336,13 +358,21 @@ export async function handleApi({ method, path: route, query, body }) {
       const file = stepFile(id, index, query.get('name') ?? '');
       return query.get('download') ? { download: file } : readText(file, 300_000);
     }
+    if (is('GET', 'runs', '*', 'changes')) {
+      const round = Math.trunc(Number(query.get('round'))) || 0;
+      const file = diffFile(getRun(id)?.id ?? '', round, query.get('part') === 'tests');
+      if (!getRun(id) || !fs.existsSync(file)) throw missing('There is no list of changes here.');
+      if (query.get('download')) return { download: file };
+      const { size } = fs.statSync(file);
+      return { text: fs.readFileSync(file).subarray(0, 300_000).toString('utf8'), cut: size > 300_000, size };
+    }
     if (is('POST', 'runs', '*', 'cancel')) return cancelRun(id);
     if (is('POST', 'runs', '*', 'skip-step')) return skipStep(id, Number(body.index));
     if (is('POST', 'runs', '*', 'handled')) { exec('UPDATE runs SET handled_at = ? WHERE id = ?', body.handled === false ? null : now(), id); return { ok: true }; }
     if (is('POST', 'runs', '*', 'again')) {
       const run = getRun(id);
       if (!run) throw missing('This run is no longer here.');
-      return { runId: startRun({ automationId: run.automation_id, definition: run.definition.tryout ? run.definition : undefined }) };
+      return { runId: startRun({ automationId: run.automation_id, definition: run.definition.tryout ? run.definition : undefined, given: { folder: run.definition.folder, setupCommand: run.definition.setupCommand, ...run.definition.given } }) };
     }
     if (is('DELETE', 'runs', '*')) return deleteRun(id);
   }

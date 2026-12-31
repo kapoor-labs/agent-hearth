@@ -7,6 +7,7 @@ import { ensureDir, homePath } from '../core/paths.js';
 import { modelFor } from '../core/settings.js';
 import { claude } from './claude.js';
 import { copilot } from './copilot.js';
+import { localModels } from './local.js';
 
 export const harnesses = { copilot, claude };
 
@@ -28,11 +29,12 @@ export async function harnessStatus(id) {
   const { label, binary, install, models } = harnesses[id];
   const env = stepEnvironment();
   const executable = findExecutable(binary, env);
-  const status = { id, label, models, install, installed: Boolean(executable), version: '', signedIn: null, lastTest: null };
+  const status = { id, label, models, install, installed: Boolean(executable), version: '', local: [], signedIn: null, lastTest: null };
   if (!executable) return status;
   const version = await capture(executable, ['--version'], { env });
   status.version = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0] ?? '';
   status.models = await modelsFor(id, executable, status.version, env);
+  if (id === 'copilot') status.local = localModels(env).map(({ id: model, name, provider }) => ({ id: model, name, provider }));
   if (id === 'claude') {
     const auth = await capture(executable, ['auth', 'status'], { env });
     status.signedIn = auth.code === 0;

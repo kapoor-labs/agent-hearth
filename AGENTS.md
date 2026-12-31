@@ -4,7 +4,7 @@ A local web app that creates, schedules and monitors agent automations, running 
 
 ## Commands
 
-- `npm start`: open the app. Set `HEARTH_HOME` to a temporary folder to keep your real one out of it.
+- `npm start`: open the app. Set `HEARTH_HOME` to a temporary folder to keep your real data and library out of it.
 - `npm test`: about 20 seconds, with stand-in CLIs.
 - `npm run test:live`: uses this computer's real scheduler and secret store, then removes what it made. Run it after changing `src/scheduler` or `src/connections/secrets.js`.
 - `node scripts/build-site.mjs --serve`: build the website and demo, and show them on this computer.
@@ -13,13 +13,13 @@ A local web app that creates, schedules and monitors agent automations, running 
 ## Layout
 
 - `src/core`: definitions, settings, SQLite, schedules, paths
-- `src/runner`: one process per run; steps, locks, cancel, skip, recovery, redaction, email
-- `src/harness`: one adapter per CLI. Nothing else may know which CLI is in use
+- `src/runner`: one process per run; steps, locks, cancel, skip, recovery, redaction, email. `loop.js` holds the rules for repeats, `worktree.js` makes the separate copy of a project, and `project.js` finds the project's own instructions, skills, agents, tool servers and hooks
+- `src/harness`: one adapter per CLI. Nothing else may know which CLI is in use. `local.js` finds models that run on this computer
 - `src/scheduler`: launchd and Task Scheduler
 - `src/connections`: email, MCP, API keys, and where secrets are kept
 - `src/server`: local server and JSON API
 - `ui`: plain ES modules and CSS, no build step
-- `templates`: starter automations
+- `templates`: starter automations. `shared` holds agents that several of them use
 - `site`: landing page, and the demo, which is the real `ui` with `site/demo/server.js` answering in place of the server. A new API route needs an answer there too
 - `docs/tutorial.md`: also published on the website
 

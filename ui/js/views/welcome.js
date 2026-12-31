@@ -6,7 +6,7 @@ import { button, field, input, pageHead, showErrors, toast } from '../ui.js';
 import { mailImport } from './connections.js';
 import { harnessPanel } from './harness.js';
 
-const needs = (list = []) => [list.includes('agent') && 'Uses an agent.', list.includes('email') && 'Can email you the result.'].filter(Boolean).join(' ');
+const needs = (list = []) => [list.includes('agent') && 'Uses an agent.', list.includes('git') && 'Works on a branch of your Git project.', list.includes('email') && 'Can email you the result.'].filter(Boolean).join(' ');
 
 export async function welcomeView(context) {
   const { page } = context;

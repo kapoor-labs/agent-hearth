@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 const [major] = process.versions.node.split('.').map(Number);
 if (major < 24) {
   console.error(`Hearth needs Node.js 24 or newer. You have ${process.versions.node}. Get the latest from https://nodejs.org`);
@@ -19,6 +23,8 @@ const HELP = `Hearth: create, schedule and watch AI automations on this computer
   hearth --no-open            Start without opening a browser
   hearth list                 Show your automations
   hearth run <automation>     Run one now and wait for it
+    --folder <path>           The project to work on, if the automation asks for one
+    --requirements <text>     What to build, if it asks for that. @file.md reads a file
   hearth cancel <run>         Cancel a run
   hearth status               Show what is running and check the schedules`;
 
@@ -34,15 +40,20 @@ async function main() {
     const runId = option('--run-id');
     const trigger = option('--trigger');
     const background = flag('--background');
+    const [folder, requirements] = [option('--folder'), option('--requirements')];
+    const given = {
+      folder: folder && path.resolve(folder.replace(/^~(?=$|[\\/])/, os.homedir())),
+      requirements: requirements?.startsWith('@') ? fs.readFileSync(requirements.slice(1), 'utf8') : requirements,
+    };
     const id = args[1];
     if (!id && !runId) throw new Error('Say which automation to run. “hearth list” shows them.');
     if (background) {
       const { detachRunner } = await import('../src/runner/start.js');
-      detachRunner([id, '--trigger', trigger ?? 'manual']);
+      detachRunner([id, '--trigger', trigger ?? 'manual', ...(given.folder ? ['--folder', given.folder] : []), ...(given.requirements ? ['--requirements', given.requirements] : [])]);
       return undefined;
     }
     const { runAutomation } = await import('../src/runner/run.js');
-    const run = await runAutomation(id, { trigger: trigger ?? 'cli', runId });
+    const run = await runAutomation(id, { trigger: trigger ?? 'cli', runId, given });
     if (!trigger && !runId) console.log(`${run.automation_name}: ${run.status}${run.outcome ? `, ${run.outcome}` : ''}\n${run.error || run.summary || ''}`.trim());
     process.exitCode = ['succeeded', 'skipped'].includes(run.status) ? 0 : 1;
   } else if (command === 'list') {

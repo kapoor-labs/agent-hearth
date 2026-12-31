@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { all, exec, now, one, update } from '../core/db.js';
 import { runDir } from '../core/paths.js';
+import { closeCopy } from './worktree.js';
 import { isAlive, killPid, processMark } from './process.js';
 
 const STALE_MS = 60_000;
@@ -25,6 +26,7 @@ async function close(run, message) {
   exec("UPDATE steps SET status = 'not_run' WHERE run_id = ? AND status = 'pending'", run.id);
   exec('DELETE FROM locks WHERE run_id = ?', run.id);
   clearPrivate(run.id);
+  await closeCopy(run.id).catch(() => {});
   return true;
 }
 

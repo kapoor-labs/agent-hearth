@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { all, createRun, exec, now, one, update } from '../core/db.js';
-import { UserError, automationProblems, readItem } from '../core/definitions.js';
-import { ensureDir, homePath, packageRoot, runDir } from '../core/paths.js';
+import { UserError, automationProblems, readItem, withGiven } from '../core/definitions.js';
+import { copiesDir, ensureDir, homePath, packageRoot, runDir } from '../core/paths.js';
 import { loadConnections } from '../connections/index.js';
 import { isAlive } from './process.js';
 
@@ -23,12 +23,13 @@ export function activeRun(automationId) {
     .find((run) => !run.pid || isAlive(run.pid));
 }
 
-export function startRun({ automationId, definition, trigger = 'manual' }) {
+export function startRun({ automationId, definition, trigger = 'manual', given }) {
   definition ??= readItem('automations', automationId);
   if (!definition) throw new UserError('This automation no longer exists.');
   if (definition.broken) throw new UserError(definition.broken);
   if (!definition.items) {
-    const problems = automationProblems(definition, { connections: loadConnections() });
+    definition = withGiven(definition, given);
+    const problems = automationProblems(definition, { connections: loadConnections(), starting: true });
     if (Object.keys(problems).length) throw new UserError(`It can’t run yet. ${Object.values(problems)[0]}`, problems);
   }
   const active = activeRun(automationId);
@@ -64,6 +65,8 @@ export function setSkipNext(automationId, skip) {
 
 export function deleteRun(runId) {
   if (isActive(one('SELECT status FROM runs WHERE id = ?', runId))) throw new UserError('Cancel this run before deleting it.');
+  // A folder is only left when its work could not be saved. The branch always stays in the project.
+  if (one('SELECT id FROM runs WHERE id = ?', runId)) fs.rmSync(path.join(copiesDir(), runId), { recursive: true, force: true });
   for (const table of ['events', 'steps', 'controls']) exec(`DELETE FROM ${table} WHERE run_id = ?`, runId);
   exec('DELETE FROM runs WHERE id = ?', runId);
   fs.rmSync(runDir(runId), { recursive: true, force: true });

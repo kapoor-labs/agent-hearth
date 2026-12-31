@@ -1,6 +1,6 @@
 # Launch kit
 
-Words and pictures for telling people about Hearth. Everything here is true of version 0.1.0. If you change a claim, check it against "What has been tested" in the main README first.
+Words and pictures for telling people about Hearth. Everything here is true of version 1.0.0. If you change a claim, check it against "What has been tested" in the main README first.
 
 ## Links
 

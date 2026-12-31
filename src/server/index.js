@@ -16,7 +16,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const BODY_LIMIT = 4 * 1024 * 1024;
 const UI = path.join(packageRoot, 'ui');
 // These two have no server code in them, so the screens use the same copy.
-const SHARED = { '/js/markdown.js': path.join(packageRoot, 'src/core/markdown.js'), '/js/schedule.js': path.join(packageRoot, 'src/core/schedule.js') };
+const SHARED = { '/js/markdown.js': path.join(packageRoot, 'src/core/markdown.js'), '/js/schedule.js': path.join(packageRoot, 'src/core/schedule.js'), '/js/plan.js': path.join(packageRoot, 'src/core/plan.js') };
 
 const HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",

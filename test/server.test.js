@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { sandbox, until } from './helpers.js';
+import { git, sandbox, until } from './helpers.js';
 
 const box = sandbox();
 const { createServer } = await import('../src/server/index.js');
@@ -183,4 +183,63 @@ test('the news digest example uses the agent only when there is news', async () 
     assert.equal(second.outcome, 'nothing');
     assert.deepEqual(second.steps.map((step) => step.status), ['succeeded', 'not_run', 'not_run']);
   } finally { feed.close(); }
+});
+
+test('the continuous improvement example waits for a project, then shows each round and what it changed', async () => {
+  const made = await get(`/automations/${(await post('/templates/continuous-improvement')).id}`);
+  assert.equal(made.steps[1].type, 'repeat');
+  assert.equal(made.steps[1].max, 15);
+  assert.deepEqual(made.steps[1].steps.map((step) => [step.refName, step.role]), [['Developer', undefined], ['Tester', 'test'], ['Lead', undefined]]);
+  assert.deepEqual(Object.keys(made.problems), ['folder']);
+
+  const folder = path.join(box.base, 'tidepool');
+  fs.mkdirSync(folder);
+  git(folder, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(folder, 'readme.md'), 'Hello\n');
+  git(folder, 'add', '.');
+  git(folder, 'commit', '-q', '-m', 'Start');
+  const [, repeat] = made.steps;
+  repeat.steps[0].prompt = 'Build it. edit:yes';
+  repeat.steps[1].prompt = 'Test it. edit:yes test:passed';
+  repeat.steps[2].prompt = 'Check it. verdict:changes,approved';
+  const saved = await send('PUT', `/api/automations/${made.id}`, { body: { ...made, folder } });
+  assert.deepEqual(saved.json.problems, {});
+
+  const { runId } = await post(`/automations/${made.id}/run`);
+  const listed = await until(async () => { const { active } = await get(`/automations/${made.id}`); return active?.step?.round && active; }, 'a round to start');
+  assert.equal(listed.step.rounds, 15);
+  assert.equal(listed.stepCount, 3);
+  const run = await finished(runId);
+  assert.equal(run.outcome, 'results', run.error);
+  assert.deepEqual(run.steps.filter((step) => step.reviews).map((step) => step.round), [1, 2]);
+  assert.equal(run.copy.hasDiff, true);
+  const [all, second] = [await get(`/runs/${runId}/changes`), await get(`/runs/${runId}/changes?round=2`)];
+  assert.match(all.text, /^diff --git/);
+  assert.notEqual(all.text, second.text);
+  assert.equal((await send('GET', `/api/runs/${runId}/changes?round=9`)).status, 404);
+  assert.notEqual((await get(`/runs/${runId}/changes?round=2&part=tests`)).text, second.text);
+});
+
+test('the build features example asks what to build and where', async () => {
+  const made = await get(`/automations/${(await post('/templates/build-features')).id}`);
+  assert.deepEqual(made.problems, {});
+  const other = await get(`/automations/${(await post('/templates/continuous-improvement')).id}`);
+  assert.equal(made.steps[1].steps[0].ref, other.steps[1].steps[0].ref);
+  made.steps[1].steps.forEach((step, at) => { step.prompt = ['Build it. edit:yes', 'Test it. test:passed', 'Check it. verdict:approved'][at]; });
+  await send('PUT', `/api/automations/${made.id}`, { body: made });
+
+  const refused = await send('POST', `/api/automations/${made.id}/run`, { body: { folder: 'nowhere' } });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(Object.keys(refused.json.fields).sort(), ['folder', 'requirements']);
+  assert.equal((await send('PUT', `/api/automations/${made.id}`, { body: { ...made, schedule: { type: 'daily', time: '08:00' }, scheduleOn: true } })).json.scheduleOn, false);
+  await send('PUT', `/api/automations/${made.id}`, { body: made });
+
+  const folder = path.join(box.base, 'tidepool');
+  const { runId } = await post(`/automations/${made.id}/run`, { folder, requirements: 'A dark theme' });
+  const run = await finished(runId);
+  assert.equal(run.outcome, 'results', run.error);
+  assert.deepEqual([run.given.requirements, run.steps.filter((step) => step.tests).length], ['A dark theme', 1]);
+  assert.equal((await get(`/automations/${made.id}/start`)).recent[0].folder, folder);
+  const again = await finished((await post(`/runs/${runId}/again`)).runId);
+  assert.equal(again.given.requirements, 'A dark theme');
 });

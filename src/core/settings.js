@@ -11,7 +11,7 @@ export const COPILOT_MODEL = 'claude-sonnet-5.5';
 const chosen = (id, model) => (id === 'copilot' && model === 'auto' ? '' : model);
 
 const defaults = () => ({
-  workspace: path.join(os.homedir(), 'Hearth'),
+  workspace: process.env.HEARTH_HOME ? homePath('library') : path.join(os.homedir(), 'Hearth'),
   onboarded: false,
   defaultHarness: 'copilot',
   defaultModels: { copilot: COPILOT_MODEL, claude: '' },

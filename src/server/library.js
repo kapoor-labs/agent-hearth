@@ -3,15 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { UserError, exists, isId, itemFolder, readItem, saveItem, slug } from '../core/definitions.js';
 import { parseFrontmatter } from '../core/frontmatter.js';
-import { packageRoot, readJson } from '../core/paths.js';
+import { expandHome, packageRoot, readJson } from '../core/paths.js';
 import { loadSettings } from '../core/settings.js';
+import { localModels } from '../harness/local.js';
 
-const expand = (folder) => String(folder ?? '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
 const folders = (root) => (fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }) : []);
 
 function sources(folder) {
   if (folder) {
-    const root = expand(folder);
+    const root = expandHome(folder);
     if (!path.isAbsolute(root) || !fs.existsSync(root)) throw new UserError('That folder does not exist.', { folder: 'Enter the full path to a folder.' });
     return ['.github', '.claude', '.copilot', '.agents', '.'].map((name) => path.join(root, name));
   }
@@ -60,7 +60,7 @@ export function importItems(folder, paths) {
 }
 
 const templateRoot = path.join(packageRoot, 'templates');
-export const listTemplates = () => folders(templateRoot).filter((entry) => entry.isDirectory())
+export const listTemplates = () => folders(templateRoot).filter((entry) => entry.isDirectory() && entry.name !== 'shared')
   .map((entry) => ({ id: entry.name, ...readJson(path.join(templateRoot, entry.name, 'template.json'), {}) }))
   .sort((a, b) => a.order - b.order);
 
@@ -84,16 +84,22 @@ export function useTemplate(templateId) {
     if (!same) saveItem('scripts', id, { ...data, runtime: 'node', code }, { create: true });
   }
   for (const [name, data] of Object.entries(template.agents ?? {})) {
-    const instructions = fs.readFileSync(path.join(root, `${name}.md`), 'utf8').trim();
+    const own = path.join(root, `${name}.md`);
+    const instructions = fs.readFileSync(fs.existsSync(own) ? own : path.join(templateRoot, 'shared', `${name}.md`), 'utf8').trim();
+    // “local” means the first model on this computer, if Copilot CLI knows one.
+    const models = { ...data.models };
+    if (models.copilot === 'local') models.copilot = localModels()[0]?.id ?? '';
     const same = readItem('agents', name)?.instructions === instructions;
     const id = same ? name : freeId('agents', name);
     renamed[`agent/${name}`] = id;
-    if (!same) saveItem('agents', id, { ...data, instructions }, { create: true });
+    if (!same) saveItem('agents', id, { ...data, models, instructions }, { create: true });
   }
   const id = freeId('automations', template.id);
   const { automation } = template;
+  const place = (step) => (step.type === 'repeat' ? { ...step, steps: step.steps.map(place) }
+    : { ...step, ref: renamed[`${step.type}/${step.ref}`], inputs: Object.fromEntries(Object.entries(step.inputs ?? {}).map(([key, value]) => [key, String(value).replace(/^~/, os.homedir())])) });
   return saveItem('automations', id, {
     ...automation, name: id === template.id ? automation.name : `${automation.name} ${id.split('-').at(-1)}`, harness: loadSettings().defaultHarness, scheduleOn: false,
-    steps: automation.steps.map((step) => ({ ...step, ref: renamed[`${step.type}/${step.ref}`], inputs: Object.fromEntries(Object.entries(step.inputs ?? {}).map(([key, value]) => [key, String(value).replace(/^~/, os.homedir())])) })),
+    steps: automation.steps.map(place),
   }, { create: true });
 }

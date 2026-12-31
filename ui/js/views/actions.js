@@ -1,13 +1,8 @@
 import { post } from '../api.js';
-import { go } from '../app.js';
 import { button, confirmBox, toast } from '../ui.js';
+import { startAutomation } from './start.js';
 
-export const runNow = (id, kind = 'plain') => button('Run now', { icon: 'play', kind, key: `run-${id}`, onclick: async () => {
-  try { const { runId } = await post(`/automations/${id}/run`); await go(`/runs/${runId}`); } catch (error) {
-    if (error.runId) { toast(error.message, 'alert', { href: `/runs/${error.runId}`, label: 'See that run' }); return; }
-    throw error;
-  }
-} });
+export const runNow = (item, kind = 'plain') => button('Run now', { icon: 'play', kind, key: `run-${item.id}`, onclick: () => startAutomation(item) });
 export const cancelButton = (run, kind = 'plain') => button('Cancel run', { icon: 'stop', kind, key: `cancel-${run.id}`, onclick: async () => {
   if (!(await confirmBox({ title: 'Cancel this run?', message: 'It stops now. Anything it has already done, such as files it saved or changes it made, stays as it is.', action: 'Cancel run' }))) return;
   await post(`/runs/${run.id}/cancel`);

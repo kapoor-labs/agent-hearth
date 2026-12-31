@@ -2,7 +2,7 @@ import { get, post, put, remove } from '../api.js';
 import { go } from '../app.js';
 import { state } from '../state.js';
 import { h, redraw } from '../dom.js';
-import { area, button, check, codeArea, confirmBox, emptyState, field, HARNESS, input, linkButton, pageHead, pills, plural, section, showErrors, stamp, suggest, ticking, toast, uid } from '../ui.js';
+import { area, button, check, codeArea, confirmBox, emptyState, field, HARNESS, input, linkButton, modelsOf, pageHead, pills, plural, section, showErrors, stamp, suggest, ticking, toast, uid } from '../ui.js';
 import { cancelButton } from './actions.js';
 import { eventItem } from './run.js';
 
@@ -58,7 +58,7 @@ export function itemForm(kind, draft, { connections = [], skills = [], harnesses
         h('fieldset', null, h('legend', { class: 'legend' }, 'Skills'), skills.length ? skills.map((skill) => check(skill.name, skill.description, draft.skills.includes(skill.id), (on) => { draft.skills = toggle(draft.skills, skill.id, on); changed(); })) : h('p', { class: 'help' }, 'No skills yet. ', h('a', { href: '/library/skills/new', target: '_blank' }, 'Write one in a new tab'))),
         connectionList(),
         h('details', { class: 'field', 'data-key': 'models' }, h('summary', null, 'Models'), h('div', { class: 'pair' }, ['copilot', 'claude'].map((id) => {
-          const { control, list } = suggest(draft.models[id], harnesses.find((entry) => entry.id === id)?.models ?? [], (value) => { draft.models[id] = value; changed(); }, { placeholder: state.settings?.defaultModels[id] || 'Its usual model' });
+          const { control, list } = suggest(draft.models[id], modelsOf(harnesses.find((entry) => entry.id === id)), (value) => { draft.models[id] = value; changed(); }, { placeholder: state.settings?.defaultModels[id] || 'Its usual model' });
           return h('div', null, field({ label: `On ${HARNESS[id]}`, optional: true, control }), list);
         })), h('p', { class: 'help quiet small' }, 'Leave these empty to use the models chosen in Settings. Your plan decides which ones work.')),
       ],

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ensureDir, writeFileAtomic } from '../core/paths.js';
 import { COPILOT_MODEL } from '../core/settings.js';
 import { copilotServers } from '../connections/index.js';
-import { copySkills, describeArguments, short, toolLabel, writeAgentFile } from './common.js';
+import { GUARDED, bothNames, copySkills, describeArguments, short, toolLabel, writeAgentFile } from './common.js';
 
 const TOOLS = { read: ['read', 'search'], write: ['edit'], shell: ['execute'], web: ['web'] };
 
@@ -15,27 +15,33 @@ export const copilot = {
   models: [COPILOT_MODEL],
   install: { command: 'npm install -g @github/copilot', signIn: 'copilot login', docs: 'https://docs.github.com/copilot/how-tos/copilot-cli' },
 
-  prepare({ agent, skills, connections, model, stepDir, cwd, readable, writable, limits }) {
+  prepare({ agent, skills, connections, model, stepDir, cwd, readable, writable, limits, guarded, project }) {
     const config = ensureDir(path.join(stepDir, 'private', 'copilot'));
-    const servers = [...Object.keys(connections.mcpServers), ...connections.copilotServers];
+    const trusted = Boolean(project?.needsApproval && project.approved);
+    const projectServers = trusted ? project.servers.map((server) => server.name) : [];
+    const servers = [...new Set([...Object.keys(connections.mcpServers), ...connections.copilotServers, ...projectServers])];
     writeAgentFile(path.join(config, '.github/agents/hearth-step.agent.md'), {
       name: 'hearth-step', description: agent.description || agent.name,
-      tools: [...agent.permissions.flatMap((permission) => TOOLS[permission]), ...(skills.length ? ['skill'] : []), ...servers.map((name) => `${name}/*`)],
+      tools: [...agent.permissions.flatMap((permission) => TOOLS[permission]), ...(skills.length || project?.skills.length ? ['skill'] : []), ...(project?.agents.length ? ['agent'] : []), ...servers.map((name) => `${name}/*`)],
     }, agent.instructions);
     copySkills(skills, path.join(config, '.github/skills'));
     const usageFile = path.join(stepDir, 'usage.json');
     const args = [
       '-C', cwd, '--agent', 'hearth-step', '--add-dir', config, '--model', model, '--output-format', 'json', '--usage-output-file', usageFile,
-      '--no-ask-user', '--disable-builtin-mcps', '--no-custom-instructions', '--no-auto-update',
+      '--no-ask-user', '--disable-builtin-mcps', '--no-auto-update',
+      // Copilot has no way to load a project's instructions without the user's own ones.
+      ...(project ? [] : ['--no-custom-instructions']), ...(trusted ? ['--trust-folder'] : []),
     ];
     for (const folder of [...readable, ...writable]) args.push('--add-dir', folder);
     if (agent.permissions.includes('read')) args.push('--allow-tool', 'read');
-    if (agent.permissions.includes('write')) for (const folder of [cwd, ...writable]) args.push('--allow-tool', `write(${folder.replaceAll('\\', '/').replace(/[[*?]/g, '[$&]')}/**)`);
+    if (agent.permissions.includes('write')) for (const folder of bothNames([cwd, ...writable])) args.push('--allow-tool', `write(${folder.replaceAll('\\', '/').replace(/[[*?]/g, '[$&]')}/**)`);
     if (agent.permissions.includes('shell')) args.push('--allow-tool', 'shell');
+    if (guarded) for (const [program, command] of GUARDED) args.push('--deny-tool', `shell(${program} ${command})`);
     if (agent.permissions.includes('web')) args.push('--allow-all-urls');
     for (const name of servers) args.push('--allow-tool', name);
     // Tool servers from the user's own Copilot settings load by default; only assigned ones may stay.
-    for (const name of copilotServers()) if (!connections.copilotServers.includes(name)) args.push('--disable-mcp-server', name);
+    const unwanted = new Set([...copilotServers(), ...(project && !trusted ? project.servers.map((server) => server.name) : [])]);
+    for (const name of unwanted) if (!servers.includes(name)) args.push('--disable-mcp-server', name);
     if (Object.keys(connections.mcpServers).length) {
       const file = path.join(config, 'mcp.json');
       const mcpServers = Object.fromEntries(Object.entries(connections.mcpServers).map(([name, server]) => [name, { ...server, type: server.type === 'stdio' ? 'local' : server.type, tools: ['*'] }]));

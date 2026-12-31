@@ -23,6 +23,9 @@ export function instanceSuffix() {
 export const homePath = (...parts) => path.join(appHome(), ...parts);
 export const runDir = (runId) => homePath('runs', runId);
 
+/** Project copies live apart from the other data, because some build tools can't handle the space in “Application Support”. */
+export const copiesDir = () => (process.platform === 'darwin' && !process.env.HEARTH_HOME ? path.join(os.homedir(), 'Library/Hearth/copies') : homePath('copies'));
+
 export function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
@@ -51,3 +54,6 @@ export function isInside(root, target) {
   const relative = path.relative(root, target);
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
+
+/** A folder as the user typed it, with ~ for their home folder. */
+export const expandHome = (folder) => String(folder ?? '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
