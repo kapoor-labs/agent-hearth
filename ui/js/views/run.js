@@ -5,7 +5,7 @@ import { button, confirmBox, exact, HARNESS, lookOf, pageHead, plural, prose, se
 import { cancelButton, handledButton } from './actions.js';
 import { startAutomation } from './start.js';
 
-const EVENT = { message: ['message', 'Said'], tool: ['tool', ''], tool_result: ['check', 'Got an answer'], tool_error: ['alert', 'Tool problem'], denied: ['alert', 'Not allowed'], error: ['alert', 'Error'], info: ['clock', ''], output: ['script', 'Output'], error_output: ['alert', 'Error output'] };
+const EVENT = { message: ['message', 'Said'], tool: ['tool', ''], tool_result: ['check', 'Got an answer'], tool_error: ['alert', 'Tool problem'], denied: ['alert', 'Not allowed'], blocked: ['minus', 'Blocked'], error: ['alert', 'Error'], info: ['clock', ''], output: ['script', 'Output'], error_output: ['alert', 'Error output'] };
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 const HINTS = [

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { ensureDir, isWindows, writeFileAtomic } from '../core/paths.js';
-import { GUARDED, bothNames, copySkills, describeArguments, projectInstructions, short, toolLabel } from './common.js';
+import { GUARDED, blockedEvent, bothNames, copySkills, describeArguments, projectInstructions, short, toolLabel } from './common.js';
 
 const TOOLS = { read: ['Read', 'Glob', 'Grep'], write: ['Write', 'Edit'], shell: isWindows ? ['PowerShell', 'Bash'] : ['Bash'], web: ['WebFetch', 'WebSearch'] };
 
@@ -47,7 +47,7 @@ export const claude = {
       '--setting-sources', projectSettings ? 'user,project' : 'user', `--tools=${tools.join(',')}`,
     ];
     if (allowed.length) args.push('--allowedTools', ...allowed);
-    if (guarded && agent.permissions.includes('shell')) args.push('--disallowedTools', ...TOOLS.shell.flatMap((tool) => GUARDED.map(([program, command]) => `${tool}(${program} ${command}:*)`)));
+    if (guarded && agent.permissions.includes('shell')) args.push('--disallowedTools', ...TOOLS.shell.flatMap((tool) => [...GUARDED.keys()].map((command) => `${tool}(${command}:*)`)));
     for (const folder of [...readable, ...writable]) args.push('--add-dir', folder);
     if (skills.length) {
       const plugin = path.join(config, 'plugin');
@@ -57,11 +57,13 @@ export const claude = {
     }
     if (model) args.push('--model', model);
     if (limits.dollars) args.push('--max-budget-usd', String(limits.dollars));
-    return { args, env: { DISABLE_AUTOUPDATER: '1' } };
+    return { args, env: { DISABLE_AUTOUPDATER: '1' }, guarded };
   },
 
-  createParser() {
-    const state = { model: '', final: '', result: null, denied: new Map(), calls: new Map() };
+  createParser({ guarded } = {}) {
+    const state = { model: '', final: '', result: null, denied: new Map(), calls: new Map(), commands: new Map() };
+    // Claude doesn't say which rule stopped a command, so the command itself is compared with the list.
+    const blockedCall = (id) => guarded && blockedEvent([...GUARDED.keys()].find((command) => ` ${(state.commands.get(id) ?? '').replace(/[\s;&|()]+/g, ' ')} `.includes(` ${command} `)));
     return {
       line(raw) {
         let event;
@@ -74,8 +76,9 @@ export const claude = {
         if (event.type === 'system' && event.subtype === 'permission_denied') {
           if (state.denied.has(event.tool_use_id)) return [];
           const title = state.calls.get(event.tool_use_id) ?? toolLabel(event.tool_name);
-          state.denied.set(event.tool_use_id, title);
-          return [{ type: 'denied', title, text: short(event.message) }];
+          const blocked = blockedCall(event.tool_use_id);
+          state.denied.set(event.tool_use_id, blocked ? null : title);
+          return [blocked || { type: 'denied', title, text: short(event.message) }];
         }
         if (event.type === 'assistant') {
           return (event.message?.content ?? []).flatMap((part) => {
@@ -86,6 +89,7 @@ export const claude = {
             if (part.type !== 'tool_use') return [];
             const title = toolLabel(part.name);
             state.calls.set(part.id, title);
+            if (typeof part.input?.command === 'string') state.commands.set(part.id, part.input.command);
             return [{ type: 'tool', title, text: describeArguments(part.input) }];
           });
         }
@@ -101,8 +105,9 @@ export const claude = {
           const missed = (event.permission_denials ?? []).filter((denial) => !state.denied.has(denial.tool_use_id));
           return missed.map((denial) => {
             const title = toolLabel(denial.tool_name);
-            state.denied.set(denial.tool_use_id, title);
-            return { type: 'denied', title, text: describeArguments(denial.tool_input) };
+            const blocked = blockedCall(denial.tool_use_id);
+            state.denied.set(denial.tool_use_id, blocked ? null : title);
+            return blocked || { type: 'denied', title, text: describeArguments(denial.tool_input) };
           });
         }
         return [];
@@ -121,7 +126,7 @@ export const claude = {
         if (result?.is_error || (result && result.subtype !== 'success')) error = limits[result.subtype] ?? explain(result.errors?.join(' ') || result.result || 'Claude reported an error.');
         else if (code !== 0) error = explain(stderr.trim() || `Claude stopped with code ${code}.`);
         else if (!result) error = 'Claude stopped before it finished. The full log may say why.';
-        return { error, final: state.final, denied: [...state.denied.values()], usage };
+        return { error, final: state.final, denied: [...state.denied.values()].filter(Boolean), usage };
       },
     };
   },

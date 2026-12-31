@@ -46,7 +46,7 @@ const { composeRunEmail } = await import('../src/runner/notify.js');
 after(() => { closeDb(); box.cleanup(); });
 
 test('repeats until the reviewer approves, on a branch, without touching the project folder', async () => {
-  automation('approve', [lead('Plan it.'), loop('Build it. edit:yes', 'Check it. verdict:changes,approved', 5), lead('Sum up.')]);
+  automation('approve', [lead('Plan it.'), loop('Build it. edit:yes', 'Check it. verdict:changes,approved', 5), lead('Sum up.')], { name: 'Approve the work' });
   const before = [git(project, 'status', '--porcelain'), git(project, 'rev-parse', 'HEAD')];
   const run = await runAutomation('approve');
   assert.equal(run.status, 'succeeded', run.error);
@@ -59,7 +59,8 @@ test('repeats until the reviewer approves, on a branch, without touching the pro
   assert.match(prompt(run, 1).prompt, /<the-plan>\n# Found it/);
   assert.match(prompt(run, 3).prompt, /What the reviewer said about the last round[\s\S]*Missing the tests/);
   assert.match(prompt(run, 2).prompt, /\+Round 1/);
-  assert.ok(prompt(run, 1).args.includes('shell(git push)'));
+  assert.ok(prompt(run, 1).args.includes('shell(git push:*)'));
+  assert.ok(run.copy.branch.startsWith('hearth/approve-the-work-'), run.copy.branch);
 
   assert.deepEqual([git(project, 'status', '--porcelain'), git(project, 'rev-parse', 'HEAD')], before);
   assert.equal(git(project, 'branch', '--show-current'), 'main');

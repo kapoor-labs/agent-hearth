@@ -3,8 +3,26 @@ import path from 'node:path';
 import { formatFrontmatter } from '../core/frontmatter.js';
 import { ensureDir, writeFileAtomic } from '../core/paths.js';
 
-/** Commands that would send work out of a project copy. This catches ordinary mistakes; it is not a security boundary. */
-export const GUARDED = [['git', 'push'], ['git', 'remote'], ['git', 'worktree'], ['npm', 'publish'], ['pnpm', 'publish'], ['yarn', 'publish'], ['cargo', 'publish'], ['gh', 'pr'], ['gh', 'release'], ['gh', 'api'], ['gh', 'repo']];
+const PULL_REQUESTS = 'Agents can read pull requests, but only you can open or change them.';
+const each = (start, endings, why) => endings.map((ending) => [`${start} ${ending}`, why]);
+
+/**
+ * Commands that would send work out of a project copy, and what to tell the user when one is stopped.
+ * This catches ordinary mistakes; it is not a security boundary. For example, neither tool can match “gh pr --repo=x create”.
+ */
+export const GUARDED = new Map([
+  ...each('git', ['push', 'remote', 'worktree'], 'Agents can’t push, or change where the project is connected. Their work stays on its branch until you decide.'),
+  ...['npm', 'pnpm', 'yarn', 'cargo'].map((program) => [`${program} publish`, 'Agents can’t publish packages.']),
+  ...each('gh pr', ['create', 'new', 'merge', 'close', 'reopen', 'revert', 'ready', 'edit', 'comment', 'review', 'lock', 'unlock', 'update-branch', 'checkout', 'co'], PULL_REQUESTS),
+  // The repository can be named first, which would hide the command after it.
+  ...each('gh pr', ['-R', '--repo'], PULL_REQUESTS),
+  ...each('gh', ['-R', '--repo', 'release', 'api', 'repo'], 'Agents can’t use this GitHub command, because it could change things on GitHub.'),
+]);
+
+/** The event to show when Hearth itself stopped a command, or null when something else did. */
+export function blockedEvent(command) {
+  return command && GUARDED.has(command) ? { type: 'blocked', title: `Hearth blocked “${command}”`, text: GUARDED.get(command) } : null;
+}
 
 /** Copies the chosen skills into a folder only this step can see. */
 export function copySkills(skills, target) {

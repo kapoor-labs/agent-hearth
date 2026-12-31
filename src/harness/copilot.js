@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ensureDir, writeFileAtomic } from '../core/paths.js';
 import { COPILOT_MODEL } from '../core/settings.js';
 import { copilotServers } from '../connections/index.js';
-import { GUARDED, bothNames, copySkills, describeArguments, short, toolLabel, writeAgentFile } from './common.js';
+import { GUARDED, blockedEvent, bothNames, copySkills, describeArguments, short, toolLabel, writeAgentFile } from './common.js';
 
 const TOOLS = { read: ['read', 'search'], write: ['edit'], shell: ['execute'], web: ['web'] };
 
@@ -36,7 +36,7 @@ export const copilot = {
     if (agent.permissions.includes('read')) args.push('--allow-tool', 'read');
     if (agent.permissions.includes('write')) for (const folder of bothNames([cwd, ...writable])) args.push('--allow-tool', `write(${folder.replaceAll('\\', '/').replace(/[[*?]/g, '[$&]')}/**)`);
     if (agent.permissions.includes('shell')) args.push('--allow-tool', 'shell');
-    if (guarded) for (const [program, command] of GUARDED) args.push('--deny-tool', `shell(${program} ${command})`);
+    if (guarded) for (const command of GUARDED.keys()) args.push('--deny-tool', `shell(${command}:*)`);
     if (agent.permissions.includes('web')) args.push('--allow-all-urls');
     for (const name of servers) args.push('--allow-tool', name);
     // Tool servers from the user's own Copilot settings load by default; only assigned ones may stay.
@@ -78,6 +78,9 @@ export const copilot = {
             const text = data.result?.content ?? data.error?.message ?? '';
             if (data.success) return text ? [{ type: 'tool_result', title, text: short(text) }] : [];
             if (/^Permission denied/i.test(data.error?.message ?? text) || /denied/i.test(data.error?.code ?? '')) {
+              // Copilot names the rule that stopped it.
+              const blocked = blockedEvent(/`shell\((.+?):\*\)`/.exec(data.error?.message ?? text)?.[1]);
+              if (blocked) return [blocked];
               state.denied.push(title);
               return [{ type: 'denied', title, text: short(text) }];
             }

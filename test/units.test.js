@@ -90,6 +90,19 @@ test('reads a Claude run and its errors', () => {
   assert.match(parser.finish({ code: 0, stderr: '' }).error, /isn't signed in/);
 });
 
+test('keeps what an agent reported when Hearth blocks a command', () => {
+  const read = (parser, ...lines) => ({ events: lines.flatMap((line) => parser.line(JSON.stringify(line))), denied: parser.finish({ code: 0, stderr: '' }).denied });
+  const refused = (rule) => ({ type: 'tool.execution_complete', data: { toolCallId: '1', success: false, error: { code: 'denied', message: `Permission to run this tool was denied due to the following rules: \`shell(${rule})\`` } } });
+  const call = (command) => [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: '1', name: 'Bash', input: { command } }] } }, { type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: '1', message: 'Denied' }];
+  const { copilot, claude } = harnesses;
+  for (const run of [read(copilot.createParser(), refused('gh pr create:*')), read(claude.createParser({ guarded: true }), ...call('git status; gh pr create --fill'))]) {
+    assert.deepEqual(run.denied, []);
+    assert.equal(run.events.at(-1).type, 'blocked');
+    assert.match(run.events.at(-1).title, /gh pr create/);
+  }
+  for (const run of [read(copilot.createParser(), refused('rm:*')), read(claude.createParser({ guarded: true }), ...call('gh pr list')), read(claude.createParser(), ...call('git push'))]) assert.equal(run.denied.length, 1);
+});
+
 test('gives each step only what its agent was allowed', async () => {
   fs.mkdirSync(process.env.COPILOT_HOME, { recursive: true });
   fs.writeFileSync(path.join(process.env.COPILOT_HOME, 'mcp-config.json'), JSON.stringify({ mcpServers: { github: {}, stray: {} } }));

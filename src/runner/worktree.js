@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getRun, update } from '../core/db.js';
+import { slug } from '../core/definitions.js';
 import { findExecutable, stepEnvironment } from '../core/environment.js';
 import { capture } from '../core/exec.js';
 import { copiesDir, ensureDir, isInside, isWindows, runDir } from '../core/paths.js';
@@ -31,7 +32,7 @@ export async function repositoryProblem(folder) {
 }
 
 /** Makes a separate checkout on its own branch, so the user's folder and branch are never touched. */
-export async function openCopy({ runId, automationId, folder }) {
+export async function openCopy({ runId, name, folder }) {
   const problem = await repositoryProblem(folder);
   if (problem) throw new Error(problem);
   const repo = await git(folder, ['rev-parse', '--show-toplevel']);
@@ -39,7 +40,7 @@ export async function openCopy({ runId, automationId, folder }) {
   const base = await git(folder, ['rev-parse', 'HEAD']);
   const baseBranch = await git(folder, ['branch', '--show-current']);
   const uncommitted = (await git(folder, ['status', '--porcelain'])).split('\n').filter(Boolean).length;
-  const branch = `hearth/${automationId}-${runId}`;
+  const branch = `hearth/${slug(name) || 'automation'}-${runId}`;
   const root = path.join(ensureDir(copiesDir()), runId);
   await git(repo, ['worktree', 'add', '--quiet', '-b', branch, root, base]);
   const copy = { runId, repo, root, cwd: path.join(root, inner), branch, base, head: base, baseBranch, uncommitted, open: true, tree: await git(root, ['rev-parse', 'HEAD^{tree}']) };

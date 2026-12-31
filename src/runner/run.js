@@ -193,7 +193,7 @@ async function execute({ runId, automationId, definition, control }) {
 
   if (!error && definition.separateCopy) {
     try {
-      copy = await openCopy({ runId, automationId, folder: definition.folder });
+      copy = await openCopy({ runId, name: definition.name, folder: definition.folder });
       addEvent(null)({ type: 'info', text: `Working in a separate copy of the project, on the branch ${copy.branch}.${copy.uncommitted ? ` ${copy.uncommitted} uncommitted ${copy.uncommitted === 1 ? 'change' : 'changes'} in your folder ${copy.uncommitted === 1 ? 'is' : 'are'} not part of it.` : ''}` });
       if (definition.setupCommand) {
         addEvent(null)({ type: 'info', text: `Setting up the copy: ${definition.setupCommand}` });
@@ -233,7 +233,7 @@ async function execute({ runId, automationId, definition, control }) {
     const event = addEvent(idx);
     const attempts = (retry ?? (step.onFailure === 'retry' ? step.retries : 0)) + 1;
     const about = [...(given.about ?? [])];
-    if (copy) about.push(`You are working in a separate copy of the project, on its own branch: ${copy.root}. Stay inside it. Don’t commit, push, merge, switch branches or publish. Changes are saved for you.`);
+    if (copy) about.push(`You are working in a separate copy of the project, on its own branch: ${copy.root}. Stay inside it. Don’t commit, push, merge, switch branches or publish. Changes are saved for you. You can read GitHub issues and pull requests (such as “gh pr list” and “gh pr view”), but don’t open or change any. Pushing, “gh api”, “gh release” and “gh repo” are blocked, and a blocked command stops everything on the same line.`);
     const spent = [];
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
