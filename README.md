@@ -4,19 +4,19 @@
 
 [Try the demo](https://kapoor-labs.github.io/agent-hearth/demo/) · [Build your first automation](https://kapoor-labs.github.io/agent-hearth/tutorial/) · [Website](https://kapoor-labs.github.io/agent-hearth/)
 
-![A tour of Hearth: what needs you today, building an automation from a script and an agent, running one live, reading its result, and the history of one that keeps finding nothing](docs/media/hearth.gif)
+![A tour of Hearth: what needs you today, building an automation from a script and an agent, running one live, reading its result, and the history of one that keeps finding nothing](https://raw.githubusercontent.com/kapoor-labs/agent-hearth/main/docs/media/hearth.gif)
 
 *The real app, with made-up data.*
 
 ## Start it
 
 ```sh
-npx --allow-git=root github:kapoor-labs/agent-hearth
+npx agent-hearth
 ```
 
-Hearth opens in your browser. You need [Node.js 24](https://nodejs.org) or newer and [Git](https://git-scm.com). To run agents you also need [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [Claude Code](https://code.claude.com/docs), signed in. Automations made only of scripts need neither.
+Hearth opens in your browser. You need [Node.js 24](https://nodejs.org) or newer. To run agents you also need [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [Claude Code](https://code.claude.com/docs), signed in. Automations made only of scripts need neither.
 
-npm 12 and later only download from GitHub when you allow it, which is what `--allow-git=root` does. You can also get a copy and start it without npm:
+You can also get a copy from GitHub and start it without npm:
 
 ```sh
 git clone https://github.com/kapoor-labs/agent-hearth
@@ -29,7 +29,7 @@ You can close the window afterwards. Schedules belong to macOS or Windows, so th
 
 An automation can finish without errors every day and still find nothing. Hearth keeps the two apart: did it work, and was it any use? When one keeps coming back empty, it tells you.
 
-![The page for an automation called Speaker calls. It says the last 6 runs found nothing, and a chart shows it found something in 1 of its last 30 runs](docs/media/history.png)
+![The page for an automation called Speaker calls. It says the last 6 runs found nothing, and a chart shows it found something in 1 of its last 30 runs](https://raw.githubusercontent.com/kapoor-labs/agent-hearth/main/docs/media/history.png)
 
 ## What you can do
 
@@ -70,7 +70,7 @@ The outcome looks like this. `outcome` is `results`, `nothing` or `review`; `sto
 { "outcome": "results", "summary": "Found 3 new files.", "metrics": { "new files": 3 }, "stop": false }
 ```
 
-The [tutorial](docs/tutorial.md) has a complete example.
+The [tutorial](https://kapoor-labs.github.io/agent-hearth/tutorial/) has a complete example.
 
 ## Command line
 
