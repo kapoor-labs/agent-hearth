@@ -64,6 +64,9 @@ export const listTemplates = () => folders(templateRoot).filter((entry) => entry
   .map((entry) => ({ id: entry.name, ...readJson(path.join(templateRoot, entry.name, 'template.json'), {}) }))
   .sort((a, b) => a.order - b.order);
 
+// Git can give these files Windows line endings, which would make an unchanged copy look edited.
+const readTemplate = (file) => fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+
 const freeId = (kind, wanted) => {
   let id = wanted;
   for (let n = 2; exists(kind, id); n++) id = `${wanted}-${n}`;
@@ -77,7 +80,7 @@ export function useTemplate(templateId) {
   const root = path.join(templateRoot, template.id);
   const renamed = {};
   for (const [name, data] of Object.entries(template.scripts ?? {})) {
-    const code = fs.readFileSync(path.join(root, `${name}.mjs`), 'utf8');
+    const code = readTemplate(path.join(root, `${name}.mjs`));
     const same = readItem('scripts', name)?.code === code;
     const id = same ? name : freeId('scripts', name);
     renamed[`script/${name}`] = id;
@@ -85,7 +88,7 @@ export function useTemplate(templateId) {
   }
   for (const [name, data] of Object.entries(template.agents ?? {})) {
     const own = path.join(root, `${name}.md`);
-    const instructions = fs.readFileSync(fs.existsSync(own) ? own : path.join(templateRoot, 'shared', `${name}.md`), 'utf8').trim();
+    const instructions = readTemplate(fs.existsSync(own) ? own : path.join(templateRoot, 'shared', `${name}.md`)).trim();
     // “local” means the first model on this computer, if Copilot CLI knows one.
     const models = { ...data.models };
     if (models.copilot === 'local') models.copilot = localModels()[0]?.id ?? '';
