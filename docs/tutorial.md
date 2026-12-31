@@ -116,7 +116,7 @@ Pick from these stories for me. I build web apps in TypeScript, look after a Pos
 
 Press **Save and run**. You can follow each step as it happens, cancel the run, or skip a step.
 
-When it finishes, choose the **Story picker** step to read your picks.
+When it finishes, choose the **Story picker** step to read your picks. Press **Copy result** to copy them as Markdown.
 
 ![A finished run of Morning reading, with the picked stories](media/tutorial-run.png)
 

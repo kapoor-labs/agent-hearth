@@ -158,7 +158,7 @@ function runDetail(id) {
     ...rest, tryout: Boolean(definition.tryout), overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: stepName(step, definition.items), type: step.type, max: step.max })),
     ask: definition.ask,
     given: asksFirst(definition) ? { folder: definition.folder, requirements: definition.given?.requirements ?? '', setupCommand: definition.setupCommand } : null,
-    folder: runDir(id), automationExists: exists('automations', run.automation_id), result: fs.existsSync(result) ? readText(result, 500_000).text : '',
+    folder: runDir(id), automationExists: exists('automations', run.automation_id), result: fs.existsSync(result) ? fs.readFileSync(result, 'utf8') : '',
     steps: getSteps(id).map(({ child_pid: child, child_mark: mark, ...step }) => ({ ...step, position: slots[step.idx]?.position, reviews: Boolean(slots[step.idx]?.reviews), tests: Boolean(slots[step.idx]?.tests), prompt: slots[step.idx]?.step.prompt ?? '', files: outputFiles(id, step), hasLog: fs.existsSync(path.join(stepFolder(id, step.idx, step.name), 'log.txt')) })),
   };
 }

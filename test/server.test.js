@@ -155,6 +155,14 @@ test('opens only files that belong to the run', async () => {
   }
 });
 
+test('gives a finished run’s whole result, however long', async () => {
+  await post('/scripts', { name: 'Long', runtime: 'node', code: "import fs from 'node:fs'; import path from 'node:path'; fs.writeFileSync(path.join(process.env.HEARTH_OUTPUT_DIR, 'result.md'), '# Start\\n\\n' + 'é line\\n'.repeat(80_000) + '**End**');" });
+  await post('/automations', { name: 'Long result', steps: [{ type: 'script', ref: 'long' }], schedule: { type: 'manual' } });
+  const run = await finished((await post('/automations/long-result/run')).runId);
+  assert.equal(run.status, 'succeeded', run.error);
+  assert.ok(run.result === `# Start\n\n${'é line\n'.repeat(80_000)}**End**\n`);
+});
+
 test('imports agents and skills from another project', async () => {
   const project = path.join(box.base, 'old');
   fs.mkdirSync(path.join(project, '.claude/skills/tidy'), { recursive: true });

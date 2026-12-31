@@ -312,11 +312,14 @@ function searchRuns(query) {
   return { total: found.length, runs: found.slice(offset, offset + 40).map(publicRun), automations: [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+/** The last step that wrote something speaks for the run, as in the app. */
+const resultOf = (run) => (live(run) ? '' : run.steps.findLast((step) => step.status === 'succeeded' && step.contents?.['result.md'])?.contents['result.md'] ?? '');
+
 function runDetail(run) {
   const { definition, tryout } = run.private;
   return {
     ...publicRun(run), tryout, ask: definition.ask, overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: step.type === 'repeat' ? step.name || 'Repeat until approved' : stepTitle(step), type: step.type, max: step.max })), folder: `${settings.dataFolder}/runs/${run.id}`,
-    automationExists: Boolean(find('automations', run.automation_id)), result: '', steps: run.steps.map(({ contents, ...step }) => step),
+    automationExists: Boolean(find('automations', run.automation_id)), result: resultOf(run), steps: run.steps.map(({ contents, ...step }) => step),
   };
 }
 
