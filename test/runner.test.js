@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { after, before, beforeEach, test } from 'node:test';
 import { hearth, sandbox, until, wait } from './helpers.js';
 
 const box = sandbox();
-const { saveItem } = await import('../src/core/definitions.js');
+const { readItem, saveItem } = await import('../src/core/definitions.js');
+const { continuePoint } = await import('../src/runner/resume.js');
 const { all, closeDb, createRun, exec, getRun, getSteps, now, one, update } = await import('../src/core/db.js');
 const { saveConnection } = await import('../src/connections/index.js');
 const { runAutomation, emptyStreak } = await import('../src/runner/run.js');
@@ -193,4 +195,77 @@ test('a sleeping computer does not make a healthy run look dead', async () => {
   assert.equal(await recover({ recheckMs: 300 }), 0);
   assert.equal(getRun(id).status, 'running');
   await wait(10);
+});
+
+const notify = { connection: 'gone', to: 'me@example.com', when: 'problem' };
+const emailEvents = (runId) => all('SELECT text FROM events WHERE run_id = ?', runId).filter((event) => /email could not be sent/.test(event.text));
+
+test('an interrupted run still tries to send its email, once', async () => {
+  const id = createRun({ definition: { name: 'cut', steps: [], notify }, automationId: 'cut', trigger: 'schedule', status: 'running', pid: spawnSync(process.execPath, ['-e', '']).pid, heartbeat_at: now() });
+  await recover({ recheckMs: 0 });
+  await recover({ recheckMs: 0 });
+  assert.equal(getRun(id).status, 'failed');
+  assert.equal(emailEvents(id).length, 1);
+});
+
+test('a run that crashes inside Hearth still tries to send its email', async () => {
+  const runId = createRun({ definition: { name: 'crash', notify }, automationId: 'crash-inside', trigger: 'schedule' });
+  const run = await runAutomation('crash-inside', { runId });
+  assert.equal(run.status, 'failed');
+  assert.match(run.error, /Hearth hit a problem/);
+  assert.equal(emailEvents(runId).length, 1);
+});
+
+test('continues a failed run without repeating the steps that worked', async () => {
+  script('fetch-once', `import fs from 'node:fs'; import path from 'node:path';
+    fs.mkdirSync(process.env.HEARTH_STATE_DIR, { recursive: true });
+    fs.appendFileSync(path.join(process.env.HEARTH_STATE_DIR, 'count.txt'), 'seen\\n');
+    console.log('Fetched 42 items');`);
+  automation('resume-count', [step('fetch-once'), ask('do:fail')]);
+  const failed = await runAutomation('resume-count');
+  assert.equal(failed.status, 'failed');
+  assert.equal(continuePoint(getRun(failed.id)).position, 1);
+  automation('resume-count', [step('fetch-once'), ask('Summarise it.')]);
+  const newId = startRun({ automationId: 'resume-count', resume: { runId: failed.id, position: 1 } });
+  const run = await until(() => { const row = getRun(newId); return row.finished_at && row; }, 'the new run to finish');
+  assert.equal(run.status, 'succeeded', run.error);
+  assert.equal(fs.readFileSync(path.join(box.home, 'state', 'resume-count', 'count.txt'), 'utf8').split('\n').filter(Boolean).length, 1);
+  const call = JSON.parse(fs.readFileSync(path.join(work(run.id), 'call.json'), 'utf8'));
+  assert.match(call.prompt, /Fetched 42 items/);
+  assert.equal(getSteps(run.id)[0].status, 'succeeded');
+  assert.equal(getSteps(run.id)[0].usage, null);
+  if (process.platform !== 'win32') await until(() => !isAlive(getRun(newId).pid), 'the runner to end');
+});
+
+test('offers to continue only when that is safe', async () => {
+  automation('safe-done', [step('quick')]);
+  const done = await runAutomation('safe-done');
+  assert.equal(done.status, 'succeeded');
+  assert.equal(continuePoint(getRun(done.id)), null);
+
+  automation('safe-first', [step('boom')]);
+  const first = await runAutomation('safe-first');
+  assert.equal(first.status, 'failed');
+  assert.equal(continuePoint(getRun(first.id)), null);
+
+  automation('safe-changed', [step('quick'), ask('do:fail')]);
+  const changed = await runAutomation('safe-changed');
+  assert.equal(changed.status, 'failed');
+  automation('safe-changed', [step('hello', { inputs: { topic: 'coffee' } }), ask('do:fail')]);
+  assert.equal(continuePoint(getRun(changed.id)), null);
+
+  automation('safe-folder', [step('quick'), ask('do:fail')]);
+  const moved = await runAutomation('safe-folder');
+  assert.equal(moved.status, 'failed');
+  automation('safe-folder', [step('quick'), ask('do:fail')], { folder: box.workspace });
+  assert.equal(continuePoint(getRun(moved.id)), null);
+});
+
+test('says so when the run to continue from was deleted', async () => {
+  automation('gone-test', [step('quick'), ask('Summarise it.')]);
+  const definition = { ...readItem('automations', 'gone-test'), resume: { runId: 'gone', position: 1 } };
+  const runId = createRun({ definition, automationId: 'gone-test', trigger: 'schedule' });
+  const run = await runAutomation('gone-test', { runId });
+  assert.equal(run.status, 'failed');
+  assert.match(run.error, /earlier run was deleted/);
 });

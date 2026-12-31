@@ -23,7 +23,7 @@ export function activeRun(automationId) {
     .find((run) => !run.pid || isAlive(run.pid));
 }
 
-export function startRun({ automationId, definition, trigger = 'manual', given }) {
+export function startRun({ automationId, definition, trigger = 'manual', given, resume }) {
   definition ??= readItem('automations', automationId);
   if (!definition) throw new UserError('This automation no longer exists.');
   if (definition.broken) throw new UserError(definition.broken);
@@ -32,6 +32,7 @@ export function startRun({ automationId, definition, trigger = 'manual', given }
     const problems = automationProblems(definition, { connections: loadConnections(), starting: true });
     if (Object.keys(problems).length) throw new UserError(`It can’t run yet. ${Object.values(problems)[0]}`, problems);
   }
+  if (resume) definition = { ...definition, resume };
   const active = activeRun(automationId);
   if (active && (definition.overlap !== 'queue' || all("SELECT id FROM runs WHERE automation_id = ? AND status = 'queued'", automationId).length)) {
     throw Object.assign(new UserError(definition.overlap === 'queue' ? 'One run is going and another is already waiting.' : 'It is already running.'), { status: 409, runId: active.id });

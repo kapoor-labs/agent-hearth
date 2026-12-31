@@ -8,7 +8,7 @@ import { git, sandbox, until } from './helpers.js';
 const box = sandbox();
 const { createServer } = await import('../src/server/index.js');
 const { accessKey } = await import('../src/core/settings.js');
-const { closeDb } = await import('../src/core/db.js');
+const { closeDb, createRun, update } = await import('../src/core/db.js');
 
 const server = createServer();
 let port;
@@ -142,6 +142,57 @@ test('a run that needs a review stays on Today until it is handled', async () =>
   assert.equal(await waiting(), false);
   await post(`/runs/${runId}/handled`, { handled: false });
   assert.equal(await waiting(), true);
+});
+
+test('a skipped run does not hide an earlier failure', async () => {
+  await post('/scripts', { name: 'Fail', runtime: 'node', code: 'process.exit(1);' });
+  await post('/automations', { name: 'Fails', steps: [{ type: 'script', ref: 'fail' }], schedule: { type: 'manual' } });
+  const failed = await finished((await post('/automations/fails/run')).runId);
+  assert.equal(failed.status, 'failed');
+  const attention = async () => (await get('/today')).attention.filter((item) => item.type === 'failed');
+  const shown = await attention();
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].runId, failed.id);
+  createRun({ definition: { name: 'Fails', steps: [] }, automationId: 'fails', trigger: 'schedule', status: 'skipped' });
+  assert.equal((await attention()).length, 1);
+  await post(`/runs/${failed.id}/handled`);
+  assert.equal((await attention()).length, 0);
+  await post(`/runs/${failed.id}/handled`, { handled: false });
+  assert.equal((await attention()).length, 1);
+  createRun({ definition: { name: 'Fails', steps: [] }, automationId: 'fails', trigger: 'schedule', status: 'succeeded' });
+  assert.equal((await attention()).length, 0);
+});
+
+test('search looks inside results', async () => {
+  await post('/scripts', { name: 'Heron', runtime: 'node', code: "import fs from 'node:fs'; fs.writeFileSync(process.env.HEARTH_OUTPUT_DIR + '/result.md', 'The heron landed. 100% sure.'); fs.writeFileSync(process.env.HEARTH_OUTCOME_FILE, JSON.stringify({ outcome: 'results', summary: 'Done.' }));" });
+  await post('/automations', { name: 'Birds', steps: [{ type: 'script', ref: 'heron' }], schedule: { type: 'manual' } });
+  const run = await finished((await post('/automations/birds/run')).runId);
+  assert.equal(run.status, 'succeeded', run.error);
+  const heron = await get('/runs?q=HERON');
+  assert.equal(heron.total, 1);
+  assert.match(heron.runs[0].found, /heron landed/);
+  assert.equal((await get('/runs?q=100%25')).total, 1);
+  assert.equal((await get('/runs?q=1%25sure')).total, 0);
+  const byName = await get('/runs?q=Birds');
+  assert.equal(byName.total, 1);
+  assert.ok(!('found' in byName.runs[0]));
+  for (const listed of [heron, byName]) for (const row of listed.runs) assert.ok(!('result' in row), 'lists must not carry the result text');
+});
+
+test('continues a failed run from the step that failed', async () => {
+  await post('/scripts', { name: 'Prints', runtime: 'node', code: "console.log('Counted 12 things');" });
+  await post('/automations', { name: 'Resume', steps: [{ type: 'script', ref: 'prints' }, { type: 'agent', ref: 'helper', prompt: 'do:fail' }], schedule: { type: 'manual' } });
+  const failed = await finished((await post('/automations/resume/run')).runId);
+  assert.equal(failed.status, 'failed');
+  assert.equal((await get(`/runs/${failed.id}`)).continueFrom.position, 1);
+  const definition = await get('/automations/resume');
+  definition.steps[1].prompt = 'Hello';
+  assert.equal((await send('PUT', '/api/automations/resume', { body: definition })).status, 200);
+  const { runId } = await post(`/runs/${failed.id}/continue`);
+  const run = await finished(runId);
+  assert.equal(run.status, 'succeeded', run.error);
+  assert.equal(run.continued, failed.id);
+  assert.equal((await send('POST', `/api/runs/${runId}/continue`)).status, 400);
 });
 
 test('opens only files that belong to the run', async () => {

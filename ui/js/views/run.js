@@ -90,7 +90,10 @@ export async function runView(context, id) {
       pageHead({
         title: run.automation_name, back: run.tryout ? { href: '/library/agents', label: 'Library' } : run.automationExists ? { href: `/automations/${run.automation_id}`, label: run.automation_name } : { href: '/runs', label: 'Runs' },
         lede: h('span', { class: 'actions' }, stamp(run), h('span', { title: exact(run.created_at) }, when(run.created_at)), ticking(run), h('span', null, TRIGGERS[run.trigger]), usageText(run.usage) && h('span', null, usageText(run.usage))),
-        actions: [live && cancelButton(run, ''), !live && (run.automationExists || run.tryout) && button('Run again', { icon: 'refresh', kind: 'plain', onclick: async () => {
+        actions: [live && cancelButton(run, ''), !live && run.continueFrom && button(`Continue from step ${run.continueFrom.position + 1}`, { icon: 'play', kind: 'plain', onclick: async () => {
+          const { runId } = await post(`/runs/${id}/continue`);
+          await go(`/runs/${runId}`);
+        } }), !live && (run.automationExists || run.tryout) && button('Run again', { icon: 'refresh', kind: 'plain', onclick: async () => {
           if (run.given && run.automationExists) { await startAutomation({ id: run.automation_id, ask: run.ask }, { given: run.given }); return; }
           const { runId } = await post(`/runs/${id}/again`);
           await go(`/runs/${runId}`);
@@ -99,6 +102,7 @@ export async function runView(context, id) {
       run.error && h('div', { class: 'notice error', role: 'alert' }, h('div', null, h('p', null, h('b', null, run.status === 'failed' ? 'This run failed. ' : ''), run.error), hint(run.error, run))),
       !run.error && run.outcome === 'review' && !run.handled_at && h('div', { class: 'notice' }, h('div', null, h('b', null, 'A person needs to look at this. '), run.summary)),
       !run.error && run.outcome !== 'review' && run.summary && h('p', { class: 'lede' }, run.summary),
+      run.continued && h('p', { class: 'small quiet' }, 'Continued from ', h('a', { href: `/runs/${run.continued}` }, 'an earlier run'), '. The steps that had already finished were not run again.'),
       run.given && givenPanel(),
       run.copy && copyPanel(),
       run.setup && setupLine(),

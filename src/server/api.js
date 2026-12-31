@@ -11,6 +11,7 @@ import { copilotServers, deleteConnection, describeConnections, getConnection, i
 import { secretStoreLabel } from '../connections/secrets.js';
 import { harnessStatus, testHarness } from '../harness/index.js';
 import { emptyStreak } from '../runner/run.js';
+import { continuePoint } from '../runner/resume.js';
 import { activeRun, applyRetention, cancelRun, deleteRun, setSkipNext, skipStep, startRun } from '../runner/start.js';
 import { approveProject, inspectProject } from '../runner/project.js';
 import { stepFolder } from '../runner/step.js';
@@ -66,10 +67,11 @@ function describeAutomation(item, connections = loadConnections()) {
   if (item.broken) return { id: item.id, name: item.name, broken: item.broken, steps: [], schedule: { type: 'manual' }, scheduleText: '', next: [], problems: {} };
   const skipNext = Boolean(one('SELECT 1 AS yes FROM skips WHERE automation_id = ?', item.id));
   const [last] = listRuns("automation_id = ? AND status NOT IN ('queued', 'running')", [item.id], 1);
+  const [lastFinished] = listRuns("automation_id = ? AND status IN ('succeeded', 'failed')", [item.id], 1);
   const [active] = listRuns("automation_id = ? AND status IN ('queued', 'running')", [item.id], 1);
   return {
     ...item, steps: item.steps.map(withNames), scheduleText: describeSchedule(item.schedule), next: item.scheduleOn ? nextRuns(item.schedule, 3) : [], skipNext,
-    problems: automationProblems(item, { connections }), last: last ?? null, active: active ? progressOf(active) : null, emptyStreak: emptyStreak(item.id),
+    problems: automationProblems(item, { connections }), last: last ?? null, lastFinished: lastFinished ?? null, active: active ? progressOf(active) : null, emptyStreak: emptyStreak(item.id),
   };
 }
 
@@ -79,8 +81,8 @@ async function today() {
   const attention = [];
   for (const item of automations) {
     if (item.broken) attention.push({ type: 'broken', id: item.id, name: item.name, message: item.broken });
-    else if (item.last?.status === 'failed' && !item.last.handled_at) attention.push({ type: 'failed', id: item.id, name: item.name, runId: item.last.id, message: item.last.error || 'The last run failed.', at: item.last.finished_at });
-    if (item.emptyRunNotice && item.emptyStreak >= item.emptyRunNotice && !item.last?.handled_at) attention.push({ type: 'empty', id: item.id, name: item.name, runId: item.last.id, scheduled: item.scheduleOn, message: `The last ${item.emptyStreak} runs found nothing. It may not be worth running like this.`, at: item.last.finished_at });
+    else if (item.lastFinished?.status === 'failed' && !item.lastFinished.handled_at) attention.push({ type: 'failed', id: item.id, name: item.name, runId: item.lastFinished.id, message: item.lastFinished.error || 'The last run failed.', at: item.lastFinished.finished_at });
+    if (item.emptyRunNotice && item.emptyStreak >= item.emptyRunNotice && !item.lastFinished?.handled_at) attention.push({ type: 'empty', id: item.id, name: item.name, runId: item.lastFinished.id, scheduled: item.scheduleOn, message: `The last ${item.emptyStreak} runs found nothing. It may not be worth running like this.`, at: item.lastFinished.finished_at });
     if (item.scheduleOn && Object.keys(item.problems).length) attention.push({ type: 'setup', id: item.id, name: item.name, message: `Its next run will fail. ${Object.values(item.problems)[0]}` });
   }
   for (const run of listRuns(`${REAL} AND outcome = 'review' AND handled_at IS NULL`, [], 20)) attention.push({ type: 'review', id: run.automation_id, name: run.automation_name, runId: run.id, message: run.summary || 'A person needs to look at this result.', at: run.finished_at });
@@ -98,6 +100,16 @@ async function today() {
   };
 }
 
+/** The words around a match, for results that match only in their text. */
+function excerpt(text, wanted) {
+  const flat = (text ?? '').replace(/\s+/g, ' ');
+  const at = flat.toLowerCase().indexOf(wanted.toLowerCase());
+  if (at < 0) return '';
+  const start = Math.max(0, at - 60);
+  const end = at + wanted.length + 60;
+  return `${start ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`;
+}
+
 function searchRuns(query) {
   const where = [query.get('tests') === '1' ? "automation_id LIKE 'try:%'" : REAL];
   const params = [];
@@ -107,15 +119,20 @@ function searchRuns(query) {
   if (query.get('harness')) { where.push('EXISTS (SELECT 1 FROM steps WHERE steps.run_id = runs.id AND steps.harness = ?)'); params.push(query.get('harness')); }
   if (Number(query.get('days'))) { where.push('created_at > ?'); params.push(new Date(Date.now() - Number(query.get('days')) * 86_400_000).toISOString()); }
   if (query.get('q')) {
-    where.push("(automation_name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR error LIKE ? ESCAPE '\\')");
+    where.push("(automation_name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR error LIKE ? ESCAPE '\\' OR result LIKE ? ESCAPE '\\')");
     const like = `%${query.get('q').replace(/[\\%_]/g, '\\$&')}%`;
-    params.push(like, like, like);
+    params.push(like, like, like, like);
   }
   const clause = where.join(' AND ');
   const offset = Math.max(0, Math.trunc(Number(query.get('offset'))) || 0);
+  const wanted = query.get('q') ?? '';
+  const withFound = (run) => {
+    if (!wanted || [run.automation_name, run.summary, run.error].some((value) => value?.toLowerCase().includes(wanted.toLowerCase()))) return run;
+    return { ...run, found: excerpt(one('SELECT result FROM runs WHERE id = ?', run.id)?.result, wanted) };
+  };
   return {
     total: one(`SELECT COUNT(*) AS n FROM runs WHERE ${clause}`, ...params).n,
-    runs: listRuns(clause, params, 40, offset).map(progressOf),
+    runs: listRuns(clause, params, 40, offset).map(progressOf).map(withFound),
     automations: all(`SELECT automation_id AS id, automation_name AS name, MAX(created_at) AS at FROM runs WHERE ${REAL} GROUP BY automation_id ORDER BY name`).map(({ id, name }) => ({ id, name })),
   };
 }
@@ -157,6 +174,8 @@ function runDetail(id) {
   return {
     ...rest, tryout: Boolean(definition.tryout), overlap: definition.overlap, plannedSteps: definition.steps.map((step) => ({ name: stepName(step, definition.items), type: step.type, max: step.max })),
     ask: definition.ask,
+    continueFrom: continuePoint(run),
+    continued: (definition.resume && one('SELECT id FROM runs WHERE id = ?', definition.resume.runId)?.id) || null,
     given: asksFirst(definition) ? { folder: definition.folder, requirements: definition.given?.requirements ?? '', setupCommand: definition.setupCommand } : null,
     folder: runDir(id), automationExists: exists('automations', run.automation_id), result: fs.existsSync(result) ? readText(result, 500_000).text : '',
     steps: getSteps(id).map(({ child_pid: child, child_mark: mark, ...step }) => ({ ...step, position: slots[step.idx]?.position, reviews: Boolean(slots[step.idx]?.reviews), tests: Boolean(slots[step.idx]?.tests), prompt: slots[step.idx]?.step.prompt ?? '', files: outputFiles(id, step), hasLog: fs.existsSync(path.join(stepFolder(id, step.idx, step.name), 'log.txt')) })),
@@ -384,6 +403,13 @@ export async function handleApi({ method, path: route, query, body }) {
       const run = getRun(id);
       if (!run) throw missing('This run is no longer here.');
       return { runId: startRun({ automationId: run.automation_id, definition: run.definition.tryout ? run.definition : undefined, given: { folder: run.definition.folder, setupCommand: run.definition.setupCommand, ...run.definition.given } }) };
+    }
+    if (is('POST', 'runs', '*', 'continue')) {
+      const run = getRun(id);
+      if (!run) throw missing('This run is no longer here.');
+      const point = continuePoint(run);
+      if (!point) throw new UserError('This run can’t continue from where it stopped. Use Run again instead.');
+      return { runId: startRun({ automationId: run.automation_id, resume: { runId: id, position: point.position } }) };
     }
     if (is('DELETE', 'runs', '*')) return deleteRun(id);
   }

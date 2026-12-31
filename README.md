@@ -36,7 +36,8 @@ An automation can finish without errors every day and still find nothing. Hearth
 - **Build it on a page.** Write agents, skills and scripts in the browser, try each one on its own, or import the agents and skills you already have.
 - **Mix scripts and agents.** Let a script fetch and check, and use an agent only when there's something to think about. A script can end the run before the agent costs you anything.
 - **Schedule it.** Every few minutes, hourly, daily, on chosen weekdays or monthly. You can skip only the next run.
-- **Follow a run live.** See each tool call and message, cancel the run, skip a step, or run it again. Every step keeps its log, result and files.
+- **Follow a run live.** See each tool call and message, cancel the run, skip a step, run it again, or continue a failed run from the step that failed. Every step keeps its log, result and files.
+- **Find past results.** Search runs by name, error or anything in their results.
 - **Connect your tools.** Add email, MCP tool servers and API keys, each with a test button.
 - **Repeat until it's right.** One agent does the work, another tests it and a third reviews it, for up to 15 rounds. See [below](#improve-a-project-or-build-features).
 - **Pick the CLI for each step.** One step can run on Copilot CLI and the next on Claude Code.
