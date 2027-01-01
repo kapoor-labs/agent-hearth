@@ -121,14 +121,9 @@ Add an automation in the app first. Then you can run it from here.
 
 ## Contribute
 
-```sh
-git clone https://github.com/kapoor-labs/agent-hearth.git
-cd agent-hearth
-npm start
-npm test
-```
+Start with the [contributor guide](CONTRIBUTING.md) or pick a [good first issue](https://github.com/kapoor-labs/agent-hearth/labels/good%20first%20issue). You don't need a model account to run the automated tests. Docs, bug reports, and firsthand Windows or Claude Code checks are welcome too.
 
-There is nothing to install or build. [AGENTS.md](https://github.com/kapoor-labs/agent-hearth/blob/main/AGENTS.md) explains the layout and the rules, for people and for agents.
+Report security issues [privately](SECURITY.md), not in the public tracker.
 
 ## Licence
 
