@@ -14,7 +14,7 @@ const { quoteArgument, taskXml } = await import('../src/scheduler/windows.js');
 const { harnesses } = await import('../src/harness/index.js');
 const { saveItem, readItem, automationProblems, normalizeAutomation, isId } = await import('../src/core/definitions.js');
 const { renderMarkdown } = await import('../src/core/markdown.js');
-const { sendMail, checkSmtp } = await import('../src/connections/smtp.js');
+const { sendMail, checkSmtp, buildMessage } = await import('../src/connections/smtp.js');
 const { deliver, importMail, saveConnection, loadConnections } = await import('../src/connections/index.js');
 const { loadSettings, modelFor, saveSettings } = await import('../src/core/settings.js');
 const { closeDb } = await import('../src/core/db.js');
@@ -250,4 +250,50 @@ test('copies text unchanged, and says when the browser refuses', async () => {
   assert.equal(copied, text);
   assert.equal(await copyText(text, { writeText: async () => { throw new Error('NotAllowedError'); } }), false);
   assert.equal(await copyText(text, null), false);
+});
+
+test('formats multipart email alternatives and preserves Unicode across round trips', () => {
+  const subject = 'Zürich café — 日本語テスト';
+  const text = 'Plain text body with UTF-8: café, naïve, €100, 日本語.';
+  const html = '<p>HTML body with UTF-8: café, naïve, €100, 日本語.</p>';
+  const raw = buildMessage({ from: 'hearth@example.com', to: 'user@example.com', subject, text, html });
+
+  const [headerBlock, ...rest] = raw.split('\r\n\r\n');
+  const body = rest.join('\r\n\r\n');
+
+  const subjectMatch = /^Subject: =\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/m.exec(headerBlock);
+  assert.ok(subjectMatch, 'Expected UTF-8 base64 encoded Subject header');
+  assert.equal(Buffer.from(subjectMatch[1], 'base64').toString('utf8'), subject);
+
+  const boundaryMatch = /^Content-Type: multipart\/alternative; boundary="([^"]+)"$/m.exec(headerBlock);
+  assert.ok(boundaryMatch, 'Expected multipart/alternative boundary header');
+  const boundary = boundaryMatch[1];
+
+  const delim = `--${boundary}\r\n`;
+  const close = `--${boundary}--`;
+  assert.ok(body.startsWith(delim), 'Expected body to open with boundary delimiter');
+  assert.ok(body.endsWith(close), 'Expected body to end with closing boundary delimiter');
+
+  const inner = body.slice(delim.length, -close.length);
+  const parts = inner.split(`\r\n${delim}`);
+  assert.equal(parts.length, 2);
+
+  const decodePart = (part) => {
+    const splitAt = part.indexOf('\r\n\r\n');
+    assert.notEqual(splitAt, -1);
+    return {
+      headers: part.slice(0, splitAt),
+      decoded: Buffer.from(part.slice(splitAt + 4).replace(/\r\n/g, ''), 'base64').toString('utf8'),
+    };
+  };
+
+  const plainPart = decodePart(parts[0]);
+  assert.match(plainPart.headers, /Content-Type: text\/plain; charset=utf-8/);
+  assert.match(plainPart.headers, /Content-Transfer-Encoding: base64/);
+  assert.equal(plainPart.decoded, text);
+
+  const htmlPart = decodePart(parts[1].replace(/\r\n$/, ''));
+  assert.match(htmlPart.headers, /Content-Type: text\/html; charset=utf-8/);
+  assert.match(htmlPart.headers, /Content-Transfer-Encoding: base64/);
+  assert.equal(htmlPart.decoded, html);
 });
